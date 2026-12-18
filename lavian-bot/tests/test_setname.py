@@ -1,22 +1,17 @@
-import os
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.schema import CreateSchema, DropSchema
 from telegram import Chat, Message, MessageEntity, Update, User
 from telegram.ext import Application, ExtBot
 
 from lavian.bot.admin_parser import parse_setname
 from lavian.bot.app import ProfileCommands, register_profiles
-from lavian.db.engine import create_session_factory
-from lavian.db.models import Department, Employee, EmployeeStatus, Role
+from lavian.db.models import Employee, EmployeeStatus, Role
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
-from lavian.identity.service import IdentityService, clean_text
+from lavian.identity.service import clean_text
 from lavian.identity.types import PermissionDenied
 
 ADMIN = User(11, "Admin", False)
@@ -46,37 +41,20 @@ def test_clean_name():
 
 
 @pytest.fixture
-async def commands(settings, fake_redis):
-    url = os.getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("set TEST_DATABASE_URL to a PostgreSQL asyncpg test database")
-    schema = "test_name_" + uuid4().hex
-    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(CreateSchema(schema))
-            await conn.run_sync(Department.__table__.create)
-            await conn.run_sync(Employee.__table__.create)
-        sessions = create_session_factory(engine)
-        service = IdentityService(sessions, fake_redis)
-        await service.bootstrap_admins([11])
-        async with sessions.begin() as session:
-            session.add_all(
-                [
-                    Employee(
-                        telegram_user_id=uid,
-                        full_name="Old",
-                        status=status,
-                        welcomed_at=datetime.now(UTC),
-                    )
-                    for uid, status in [(22, EmployeeStatus.ACTIVE), (33, EmployeeStatus.BLOCKED)]
-                ]
-            )
-        yield ProfileCommands(service)
-    finally:
-        async with engine.begin() as conn:
-            await conn.execute(DropSchema(schema, if_exists=True, cascade=True))
-        await engine.dispose()
+async def commands(identity):
+    async with identity.sessions.begin() as session:
+        session.add_all(
+            [
+                Employee(
+                    telegram_user_id=uid,
+                    full_name="Old",
+                    status=status,
+                    welcomed_at=datetime.now(UTC),
+                )
+                for uid, status in [(22, EmployeeStatus.ACTIVE), (33, EmployeeStatus.BLOCKED)]
+            ]
+        )
+    return ProfileCommands(identity)
 
 
 @pytest.mark.db
