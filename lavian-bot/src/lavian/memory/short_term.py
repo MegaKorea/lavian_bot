@@ -1,0 +1,185 @@
+"""Short-term memory: the current conversation of each employee, kept only in Redis (ADR-003).
+
+A session starts with a user message and ends when it has been idle for
+``SESSION_IDLE_TIMEOUT_MINUTES`` or is reset. Nothing else creates one: reading, setting the
+reply language or saving an assistant reply for a session that has ended stores nothing, so
+content removed by a reset cannot come back.
+"""
+
+import asyncio
+import random
+from collections.abc import Callable
+from datetime import datetime
+from typing import Final, Literal
+from uuid import UUID, uuid4
+
+import structlog
+from pydantic import BaseModel, Field, ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import WatchError
+
+from lavian.core import clock
+from lavian.core.config import Settings
+from lavian.i18n.types import Lang
+
+log = structlog.get_logger()
+
+# One employee rarely has more than two writers at a time, so this is only a safety bound.
+MAX_WRITE_ATTEMPTS: Final = 20
+MAX_RETRY_DELAY_SECONDS: Final = 0.05
+
+
+class SessionMessage(BaseModel):
+    """One message; a user message and the reply to it share the same turn number."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(repr=False)
+    ts: datetime
+    turn: int
+
+
+class Session(BaseModel):
+    """A conversation. ``turn`` is the number of the latest user message, 0 before the first."""
+
+    session_id: UUID = Field(default_factory=uuid4)
+    turn: int = 0
+    messages: list[SessionMessage] = Field(default_factory=list)
+    reply_language: Lang | None = None
+
+
+class SessionStore:
+    """Sessions stored as JSON under ``sess:{employee_id}``.
+
+    Concurrent writes to one session are all applied. A write that keeps conflicting raises
+    `redis.exceptions.WatchError`.
+    """
+
+    def __init__(self, redis: Redis, settings: Settings) -> None:
+        self._redis = redis
+        self._ttl_seconds = settings.session_idle_timeout_minutes * 60
+        self._max_messages = settings.session_max_messages
+
+    async def load(self, employee_id: int) -> Session:
+        """Return the current session, or a new empty one, which is not stored."""
+        return _parse(employee_id, await self._redis.get(_key(employee_id))) or Session()
+
+    async def append(
+        self, employee_id: int, role: Literal["user", "assistant"], content: str
+    ) -> Session:
+        """Add a message and restart the idle timeout; a user message starts a new turn.
+
+        An assistant reply whose session has ended is not stored.
+        """
+        # Lone surrogates cannot be encoded as UTF-8.
+        content = content.encode("utf-8", "replace").decode("utf-8")
+
+        def add(session: Session | None) -> Session | None:
+            if session is None:
+                if role == "assistant":
+                    return None
+                session = Session()
+            turn = session.turn + 1 if role == "user" else session.turn
+            message = SessionMessage(role=role, content=content, ts=clock.now(), turn=turn)
+            messages = _trim([*session.messages, message], self._max_messages)
+            return session.model_copy(update={"turn": turn, "messages": messages})
+
+        return await self._update(employee_id, add, restart_timeout=True) or Session()
+
+    async def remove_turn(self, employee_id: int, turn: int) -> int:
+        """Delete every message of one turn and return how many there were.
+
+        The session, its turn counter, reply language and remaining lifetime are kept.
+        """
+        removed = 0
+
+        def remove(session: Session | None) -> Session | None:
+            nonlocal removed
+            messages = session.messages if session else []
+            kept = [message for message in messages if message.turn != turn]
+            removed = len(messages) - len(kept)
+            if session is None or not removed:
+                return None
+            return session.model_copy(update={"messages": kept})
+
+        await self._update(employee_id, remove, restart_timeout=False)
+        return removed
+
+    async def set_reply_language(self, employee_id: int, lang: Lang) -> Session:
+        """Use ``lang`` for replies until the session ends; its remaining lifetime is kept.
+
+        Without a current session nothing is stored, but the returned one has the language.
+        """
+
+        def set_language(session: Session | None) -> Session | None:
+            return session and session.model_copy(update={"reply_language": lang})
+
+        updated = await self._update(employee_id, set_language, restart_timeout=False)
+        return updated or Session(reply_language=lang)
+
+    async def reset(self, employee_id: int) -> None:
+        """End the current session, if any."""
+        await self._redis.delete(_key(employee_id))
+        log.info("session.reset", employee_id=employee_id)
+
+    async def _update(
+        self,
+        employee_id: int,
+        change: Callable[[Session | None], Session | None],
+        *,
+        restart_timeout: bool,
+    ) -> Session | None:
+        """Atomically replace the session by ``change(session)``; None means no write.
+
+        ``change`` is called again with the new state when another write came in between.
+        """
+        key = _key(employee_id)
+        for attempt in range(MAX_WRITE_ATTEMPTS):
+            if attempt:
+                delay = min(MAX_RETRY_DELAY_SECONDS, 0.001 * 2**attempt)
+                await asyncio.sleep(random.uniform(0, delay))
+            async with self._redis.pipeline(transaction=True) as pipe:
+                await pipe.watch(key)
+                updated = change(_parse(employee_id, await pipe.get(key)))
+                if updated is None:
+                    return None
+                pipe.multi()  # type: ignore[no-untyped-call]
+                if restart_timeout:
+                    pipe.set(key, updated.model_dump_json(), ex=self._ttl_seconds)
+                else:
+                    # XX: if the session expires just now, KEEPTTL alone would recreate it
+                    # without any expiry.
+                    pipe.set(key, updated.model_dump_json(), xx=True, keepttl=True)
+                try:
+                    (stored,) = await pipe.execute()
+                except WatchError:
+                    continue
+                if stored:
+                    return updated
+        raise WatchError("session is being changed by too many writers")
+
+
+def _key(employee_id: int) -> str:
+    return f"sess:{employee_id}"
+
+
+def _parse(employee_id: int, raw: str | bytes | None) -> Session | None:
+    """Parse a stored session; one that cannot be read counts as ended."""
+    if raw is None:
+        return None
+    try:
+        return Session.model_validate_json(raw)
+    except ValidationError:
+        # The error quotes the stored messages, so it is neither logged nor re-raised.
+        log.warning("session.corrupt", employee_id=employee_id)
+        return None
+
+
+def _trim(messages: list[SessionMessage], limit: int) -> list[SessionMessage]:
+    """Drop the oldest turns, always whole, until at most ``limit`` messages remain.
+
+    The latest turn is kept even if it is longer than ``limit``.
+    """
+    while len(messages) > limit and messages[0].turn != messages[-1].turn:
+        oldest = messages[0].turn
+        messages = [message for message in messages if message.turn != oldest]
+    return messages
