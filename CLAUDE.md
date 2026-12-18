@@ -52,7 +52,7 @@ SQLAlchemy, pgvector, Redis, Celery, LiteLLM.
 
 | Tier | Path | Stack | Repo |
 |------|------|-------|------|
-| lavian-bot | `lavian-bot/` | python | local git repo (chưa có remote — khi có URL thì chuyển thành submodule) |
+| lavian-bot | `lavian-bot/` | python | Thư mục trong cùng repo MegaKorea/lavian_bot |
 
 Available stack profiles: `.claude/stacks/*.md` (node-ts, python, go, react). Add a stack = add one file.
 
