@@ -6,7 +6,7 @@ asyncpg works on both Windows event loops, so no event loop policy has to be set
 """
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from pydantic import SecretStr
 from sqlalchemy import URL, make_url
@@ -42,10 +42,8 @@ def create_engine(settings: Settings | DatabaseSettings) -> AsyncEngine:
 def parse_database_url(secret: SecretStr) -> URL:
     """Parse the URL; errors never quote it because it contains the password."""
     url: URL | None = None
-    try:
+    with suppress(ArgumentError, ValueError):
         url = make_url(secret.get_secret_value())
-    except (ArgumentError, ValueError):
-        pass
     # Raised outside the except block so the original error is not kept in __context__.
     if url is None or url.drivername != DRIVER or not url.database:
         raise ValueError(f"database URL must look like {DRIVER}://user:password@host:port/name")

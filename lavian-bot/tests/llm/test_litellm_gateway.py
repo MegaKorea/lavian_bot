@@ -3,7 +3,7 @@ import json
 import pickle
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
@@ -285,10 +285,15 @@ async def test_ac17_empty_answer_is_unavailable(
 
 
 async def test_cancellation_propagates(gateway: LiteLLMGateway, completion: FakeCompletion) -> None:
-    completion.outcomes = [lambda: asyncio.sleep(5)]
+    started = asyncio.Event()
+
+    async def wait_for_cancellation() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    completion.outcomes = [wait_for_cancellation]
     task = asyncio.create_task(gateway.complete(MESSAGES, purpose="chat"))
-    while not completion.calls:
-        await asyncio.sleep(0)
+    await asyncio.wait_for(started.wait(), timeout=5)
 
     task.cancel()
 
@@ -408,16 +413,18 @@ class TestThroughLiteLLM:
         assert not re.search(f"{MARK}|{API_KEY}", written)
 
     async def test_ac17_hanging_provider_times_out(
-        self, endpoint: respx.Route, settings: Settings, real_gateway: LiteLLMGateway
+        self, endpoint: respx.Route, real_gateway: LiteLLMGateway
     ) -> None:
-        async def hang(_: httpx.Request) -> httpx.Response:
-            await asyncio.sleep(5)
-            return httpx.Response(200)
+        # RESPX records the request after the route returns. Stall the response body
+        # so cancelling the read cannot hide a request that reached the provider.
+        class SlowBody(httpx.AsyncByteStream):
+            async def __aiter__(self) -> AsyncIterator[bytes]:
+                await asyncio.sleep(5)
+                yield b"{}"
 
-        endpoint.mock(side_effect=hang)
-        slow = LiteLLMGateway(
-            real_gateway._settings.model_copy(update={"llm_timeout_seconds": 0.3})
-        )
+        endpoint.mock(return_value=httpx.Response(200, stream=SlowBody()))
+        # Allow for client initialization while keeping the deadline below the mock delay.
+        slow = LiteLLMGateway(real_gateway._settings.model_copy(update={"llm_timeout_seconds": 2}))
 
         with pytest.raises(LLMUnavailable) as caught:
             await slow.complete(MESSAGES, purpose="chat")

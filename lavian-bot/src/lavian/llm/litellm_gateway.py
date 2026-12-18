@@ -6,6 +6,7 @@ from typing import Any, Final
 
 import litellm
 import structlog
+from litellm.exceptions import Timeout as LiteLLMTimeout
 
 from lavian.core.config import Settings
 from lavian.llm.gateway import LLMErrorKind, LLMUnavailable
@@ -116,7 +117,7 @@ class LiteLLMGateway:
 
 
 def _classify(error: Exception) -> LLMErrorKind:
-    if isinstance(error, TimeoutError | litellm.Timeout):
+    if isinstance(error, TimeoutError | LiteLLMTimeout):
         return "timeout"
     # LiteLLM sets the HTTP status on every provider error, also on those it raises itself.
     status = getattr(error, "status_code", None)
