@@ -4,7 +4,7 @@
 
 Kho này lưu lịch sử phát triển cho người làm dự án, Codex và Claude Code. Dữ liệu hội thoại nhân viên nằm ngoài phạm vi.
 
-Repo tài liệu công khai. Chỉ dùng liên kết Markdown đến file có trong repo. Các đường dẫn dạng `lavian-bot/…` và tài liệu đang soạn được ghi tương đối từ thư mục gốc để tra trong workspace cục bộ.
+Repo công khai chứa cả tài liệu và mã nguồn Python trong `lavian-bot/`. Ghi đường dẫn từ thư mục gốc và tránh đưa dữ liệu nội bộ nhạy cảm vào lịch sử.
 
 | Cần biết | Tra ở đâu | Ví dụ |
 |---|---|---|
@@ -20,7 +20,7 @@ Tìm lịch sử một file từ thư mục gốc bằng `rg -F "identity/servic
 <a id="cap-nhat"></a>
 ## Cập nhật
 
-1. **Đầu phiên** đọc `current.md` và hồ sơ liên quan. Đối chiếu với spec, mã và kết quả chạy thực tế. Xem `git status --short -uall` và `git -C lavian-bot status --short -uall`. Hai repo có lịch sử riêng. Nếu đã có file sửa dở, lưu ý ranh giới công việc ngay từ đầu.
+1. **Đầu phiên** đọc `current.md` và hồ sơ liên quan. Đối chiếu với spec, mã và kết quả chạy thực tế. Xem `git status --short -uall` ở thư mục gốc. Nếu đã có file sửa dở, lưu ý ranh giới công việc ngay từ đầu.
 2. **Trong phiên** theo dõi đường dẫn tương đối từ gốc, thao tác thêm/sửa/xóa/đổi tên và lý do. Phân biệt file chỉ đọc với file đã sửa. Git không xác định được tác giả của mọi thay đổi chưa commit.
 3. **Cuối phiên** có thay đổi hoặc phát hiện đáng lưu, tạo một [bản ghi phiên](templates/session.md) theo giờ Việt Nam, tăng số thứ tự trong ngày. Thêm một dòng liên kết vào bảng ngày, tạo bảng nếu chưa có. Ghi rõ người hoặc công cụ thực hiện. Nếu chỉ hỏi đáp lặp lại, bỏ qua.
 4. Cập nhật [hồ sơ tính năng](templates/feature.md), [hồ sơ lỗi](templates/issue.md) và trang yêu cầu khi có thay đổi tương ứng. Liên kết về phiên chứa bằng chứng. Khi sửa lỗi, giữ lại triệu chứng ban đầu, thêm nguyên nhân đã xác minh, cách sửa và kết quả chạy lại.
