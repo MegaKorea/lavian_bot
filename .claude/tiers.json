@@ -1,3 +1,11 @@
 {
-  "tiers": []
+  "tiers": [
+    {
+      "name": "lavian-bot",
+      "path": "lavian-bot",
+      "stack": "python",
+      "repo": "",
+      "kind": "folder"
+    }
+  ]
 }

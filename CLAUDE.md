@@ -40,14 +40,19 @@ If a gate check fails: STOP, tell the user which gate failed and what unblocks i
 
 ## Project Overview
 
-<!-- TODO(owner): 1 paragraph — LAVIAN-BOT là gì, cho ai, chạy trên kênh nào (Telegram/Zalo/Messenger/Web…), mục tiêu chính. -->
-_Chưa mô tả. Nếu mục này vẫn là TODO, hỏi người dùng trước khi viết REQ đầu tiên._
+LAVIAN-BOT là **trợ lý AI nội bộ cho doanh nghiệp trên Telegram** (bot tạo qua BotFather). Người dùng là
+nhân viên và quản lý của công ty, chat 1-1 với bot hoặc dùng bot trong các nhóm Telegram của công ty.
+Mục tiêu: bot nhớ từng nhân viên (ngữ cảnh, sở thích, lịch sử làm việc), trả lời thông minh dựa trên tri thức
+và dữ liệu nghiệp vụ của doanh nghiệp (có phân quyền), gửi báo cáo, giao và theo dõi công việc, và tương tác
+trong nhóm. Lộ trình chia theo epic — xem `docs/ba/phan-tich-yeu-cau-tong-the.md`.
+Công nghệ người dùng đã chọn (ràng buộc cho architect): python-telegram-bot, LangGraph, FastAPI, PostgreSQL +
+SQLAlchemy, pgvector, Redis, Celery, LiteLLM.
 
 **Tiers** (registry: `.claude/tiers.json` — single source of truth, managed by `node scripts/tier.mjs`):
 
 | Tier | Path | Stack | Repo |
 |------|------|-------|------|
-| _(none yet — add with `node scripts/tier.mjs add <name> --stack <stack> [--repo <git-url>]`)_ | | | |
+| lavian-bot | `lavian-bot/` | python | local git repo (chưa có remote — khi có URL thì chuyển thành submodule) |
 
 Available stack profiles: `.claude/stacks/*.md` (node-ts, python, go, react). Add a stack = add one file.
 
