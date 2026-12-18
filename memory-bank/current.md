@@ -1,12 +1,12 @@
 # Bàn giao · 18/12/2026
 
-[Nhật ký ngày](journal/2026/12/18/README.md) · [Phiên gần nhất](journal/2026/12/18/07-identity.md) · [REQ-001](requirements/REQ-001.md)
+[Nhật ký ngày](journal/2026/12/18/README.md) · [Phiên gần nhất](journal/2026/12/18/08-admin.md) · [REQ-001](requirements/REQ-001.md)
 
 **Bàn giao Git** — [Bảng commit theo task](journal/2026/12/18/05-task-commits.md) ghi lại lịch sử trước khi hợp nhất. PR #1 và #2 đã merge. [PR #3](https://github.com/MegaKorea/lavian_bot/pull/3) tích hợp mã nguồn và CI/CD.
 
-**Đang làm** — Đã triển khai service duyệt, khóa, mở khóa, cập nhật hồ sơ, danh sách chờ và ngôn ngữ.
+**Đang làm** — Đã nối đủ tám lệnh quản trị Telegram, thông báo đa ngôn ngữ và xóa phiên khi khóa hoặc mở khóa.
 
-**Điểm tiếp tục đề xuất** — Nối các thao tác quản trị với Telegram ở TASK-001-13 và gắn SessionStore.reset.
+**Điểm tiếp tục đề xuất** — Hoàn thiện các bước kiểm soát đầu vào của TASK-001-10 và kiểm tra trên bot dev với Redis thật.
 
 **Cần lưu ý**
 

@@ -10,6 +10,7 @@ from lavian.bot.app import register_profiles
 from lavian.core.config import get_settings
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.identity.service import IdentityService
+from lavian.memory.short_term import SessionStore
 
 
 def run(argv: list[str]) -> int:
@@ -19,7 +20,8 @@ def run(argv: list[str]) -> int:
     settings = get_settings()
     engine = create_engine(settings)
     redis = Redis.from_url(settings.redis_url.get_secret_value())
-    identity = IdentityService(create_session_factory(engine), redis)
+    sessions = SessionStore(redis, settings)
+    identity = IdentityService(create_session_factory(engine), redis, sessions.reset)
 
     async def bootstrap(app: Application[Any, Any, Any, Any, Any, Any]) -> None:
         await identity.bootstrap_admins(settings.admin_telegram_ids)

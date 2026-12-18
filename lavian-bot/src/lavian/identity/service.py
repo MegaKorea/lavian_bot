@@ -78,7 +78,9 @@ class IdentityService:
         async with self.sessions() as session:
             return await repo.read_profile(session, uid)
 
-    async def get_principal(self, telegram_user_id: int) -> Principal:
+    async def get_principal(self, telegram_user_id: int, *, fresh: bool = False) -> Principal:
+        if fresh:
+            return await self._read(telegram_user_id)
         key = f"idn:{telegram_user_id}"
         result = None
         try:
