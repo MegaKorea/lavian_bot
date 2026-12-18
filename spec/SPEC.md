@@ -9,27 +9,63 @@ _Generated 2026-12-18 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| _none_ | | | | |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 0/25 |
 
 ### Designs
 | ID | REQ | Status |
 |---|---|---|
-| _none_ | | |
+| [DESIGN-001](design/DESIGN-001.md) | REQ-001 | `approved` |
 
 ### Tasks
 | ID | Title | Target | Size | Depends | Status |
 |---|---|---|---|---|---|
-| _none_ | | | | | |
+| [TASK-001-01](tasks/TASK-001-01.md) | Scaffold dự án: pyproject, cấu trúc package, config, logging, docker compose, test harness | lavian-bot | M | — | `implemented` |
+| [TASK-001-02](tasks/TASK-001-02.md) | Nền tảng DB: SQLAlchemy async, Alembic, migration schema REQ-001 | lavian-bot | S | TASK-001-01 | `in-progress` |
+| [TASK-001-03](tasks/TASK-001-03.md) | Cổng gọi LLM qua LiteLLM (timeout, lỗi, fake cho test) | lavian-bot | S | TASK-001-01 | `in-progress` |
+| [TASK-001-04](tasks/TASK-001-04.md) | Session store ngắn hạn trong Redis (TTL 30 phút, /new) | lavian-bot | S | TASK-001-01 | `in-progress` |
+| [TASK-001-05](tasks/TASK-001-05.md) | Redis guards: rate limit, chống trùng update, khoá theo người dùng, throttle người lạ | lavian-bot | S | TASK-001-01 | `in-progress` |
+| [TASK-001-06](tasks/TASK-001-06.md) | Identity & permission service (Principal, duyệt/khoá/vai trò, cache) | lavian-bot | M | TASK-001-02 | `pending` |
+| [TASK-001-07](tasks/TASK-001-07.md) | Bộ nhớ dài hạn: repository theo chủ sở hữu và bộ lọc dữ liệu nhạy cảm | lavian-bot | M | TASK-001-02, TASK-001-20 | `pending` |
+| [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `pending` |
+| [TASK-001-09](tasks/TASK-001-09.md) | Agent: system prompt, context builder, output guard | lavian-bot | M | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-20, TASK-001-21 | `pending` |
+| [TASK-001-10](tasks/TASK-001-10.md) | Telegram adapter lõi: container, Application, chuỗi gate, văn bản cố định | lavian-bot | M | TASK-001-04, TASK-001-05, TASK-001-06, TASK-001-07, TASK-001-08, TASK-001-21 | `pending` |
+| [TASK-001-11](tasks/TASK-001-11.md) | Chat handler: chỉ báo đang soạn, gọi agent, xử lý lỗi/timeout, enqueue trích xuất | lavian-bot | M | TASK-001-09, TASK-001-10, TASK-001-19, TASK-001-20, TASK-001-21, TASK-001-24, TASK-001-25 | `pending` |
+| [TASK-001-12](tasks/TASK-001-12.md) | Lệnh bộ nhớ /memory và /forget với inline keyboard | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
+| [TASK-001-13](tasks/TASK-001-13.md) | Lệnh quản trị Telegram: /pending /approve /block /unblock /setrole /setdept /setname /whois | lavian-bot | M | TASK-001-06, TASK-001-10, TASK-001-16, TASK-001-21 | `pending` |
+| [TASK-001-14](tasks/TASK-001-14.md) | FastAPI webhook ingress và health check | lavian-bot | S | TASK-001-10 | `pending` |
+| [TASK-001-15](tasks/TASK-001-15.md) | Bộ kiểm thử nghiệm thu end-to-end (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-11, TASK-001-13, TASK-001-14, TASK-001-16, TASK-001-22 | `pending` |
+| [TASK-001-16](tasks/TASK-001-16.md) | Lệnh cơ bản /start /help /new, lệnh không tồn tại và chế độ polling | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
+| [TASK-001-17](tasks/TASK-001-17.md) | Bộ LLM eval opt-in với model thật cho các AC phụ thuộc hành vi model | lavian-bot | M | TASK-001-08, TASK-001-11, TASK-001-21, TASK-001-25 | `pending` |
+| [TASK-001-18](tasks/TASK-001-18.md) | Bộ kiểm thử nghiệm thu end-to-end cho bộ nhớ dài hạn (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-12, TASK-001-15 | `pending` |
+| [TASK-001-19](tasks/TASK-001-19.md) | Celery worker: app, task trích xuất/purge, event loop bền mỗi process | lavian-bot | M | TASK-001-08 | `pending` |
+| [TASK-001-20](tasks/TASK-001-20.md) | Bộ lọc văn bản đa ngôn ngữ: chuẩn hoá, dữ liệu nhạy cảm, 'đừng nhớ', dấu hiệu prompt injection | lavian-bot | M | TASK-001-01 | `in-progress` |
+| [TASK-001-21](tasks/TASK-001-21.md) | i18n: catalog văn bản cố định vi/en/id, ngôn ngữ hiển thị, đoán ngôn ngữ và yêu cầu đổi ngôn ngữ | lavian-bot | M | TASK-001-01, TASK-001-20 | `pending` |
+| [TASK-001-22](tasks/TASK-001-22.md) | Lệnh /lang chọn ngôn ngữ hiển thị (inline keyboard, lưu bền) | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
+| [TASK-001-23](tasks/TASK-001-23.md) | Bộ LLM eval đa ngôn ngữ: viết tắt/khẩu ngữ (≥30) và prompt injection (≥45) | lavian-bot | M | TASK-001-08, TASK-001-09, TASK-001-11, TASK-001-17, TASK-001-20, TASK-001-21, TASK-001-25 | `pending` |
+| [TASK-001-24](tasks/TASK-001-24.md) | PreviousTurnForgetter: xử lý 'đừng nhớ' cho lượt trước, độc lập Telegram | lavian-bot | S | TASK-001-04, TASK-001-08 | `pending` |
+| [TASK-001-25](tasks/TASK-001-25.md) | Agent LangGraph: tool registry, graph, AgentRunner | lavian-bot | S | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-09 | `pending` |
 
 ### Test plans
 | ID | Task | Status |
 |---|---|---|
-| _none_ | | |
+| [TEST-001-01](test-plans/TEST-001-01.md) | TASK-001-01 | `ready` |
+| [TEST-001-06](test-plans/TEST-001-06.md) | TASK-001-06 | `ready` |
+| [TEST-001-20](test-plans/TEST-001-20.md) | TASK-001-20 | `ready` |
+| [TEST-001-21](test-plans/TEST-001-21.md) | TASK-001-21 | `ready` |
 
 ### ADRs
 | ID | Title | Status | Date |
 |---|---|---|---|
-| _none_ | | | |
+| [ADR-001](adr/ADR-001.md) | Kiến trúc modular monolith: một tier Python cho bot + API + worker | `proposed` | 2026-12-18 |
+| [ADR-002](adr/ADR-002.md) | Nhận update Telegram: webhook qua FastAPI (prod) và long polling (dev), python-telegram-bot dùng như thư viện | `proposed` | 2026-12-18 |
+| [ADR-003](adr/ADR-003.md) | Kiến trúc bộ nhớ: phiên ngắn hạn trong Redis, bộ nhớ dài hạn trong Postgres, trích xuất bất đồng bộ qua Celery | `proposed` | 2026-12-18 |
+| [ADR-004](adr/ADR-004.md) | Cổng gọi LLM: LiteLLM SDK trong tiến trình sau giao diện LLMGateway | `proposed` | 2026-12-18 |
+| [ADR-005](adr/ADR-005.md) | Điều phối agent: LangGraph StateGraph không dùng checkpointer, tool registry lọc theo quyền | `proposed` | 2026-12-18 |
+| [ADR-006](adr/ADR-006.md) | Danh tính và phân quyền: Telegram user ID, admin duyệt tay, vai trò cố định, cache Principal 60 giây | `proposed` | 2026-12-18 |
+| [ADR-007](adr/ADR-007.md) | Văn bản cố định đa ngôn ngữ: catalog dict Python trong code, không dùng gettext/Fluent | `proposed` | 2026-12-18 |
+| [ADR-008](adr/ADR-008.md) | Chọn ngôn ngữ trả lời: model tự theo ngôn ngữ tin nhắn theo quy tắc prompt, yêu cầu đổi ngôn ngữ phát hiện tất định và lưu theo phiên, không thêm thư viện nhận diện ngôn ngữ | `proposed` | 2026-12-18 |
+| [ADR-009](adr/ADR-009.md) | Mục nhớ đa ngôn ngữ: extractor sinh sẵn bản vi/en/id lúc trích xuất, lưu jsonb, không dịch lúc hiển thị | `proposed` | 2026-12-18 |
+| [ADR-010](adr/ADR-010.md) | Chống prompt injection đa ngôn ngữ: chuẩn hoá văn bản + bộ phát hiện tất định làm tín hiệu phụ, không chặn tin; quyền vẫn chỉ từ DB | `proposed` | 2026-12-18 |
 <!-- AUTO-INDEX:END -->
 
 ## Notes
