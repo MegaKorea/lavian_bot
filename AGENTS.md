@@ -2,7 +2,7 @@
 
 Trao đổi bằng tiếng Việt. Khi bắt đầu công việc trong repo, đọc [bàn giao hiện tại](memory-bank/current.md) và chỉ mở hồ sơ liên quan. Kiểm tra lại mã và spec trước khi dựa vào ghi chú.
 
-Trước khi kết thúc phiên có thay đổi hoặc phát hiện đáng lưu, cập nhật [Memory Bank](memory-bank/README.md) theo quy trình trong đó. Ghi file thực sự sửa, lý do, kiểm thử, việc còn lại và nguồn đóng góp. Kiểm tra riêng Git ở thư mục gốc và ở `lavian-bot/`. Giữ nguyên thay đổi có sẵn của người khác. Không ghi bí mật hoặc dữ liệu nhân viên vào nhật ký.
+Trước khi kết thúc phiên có thay đổi hoặc phát hiện đáng lưu, cập nhật [Memory Bank](memory-bank/README.md) theo quy trình trong đó. Ghi file thực sự sửa, lý do, kiểm thử, việc còn lại và nguồn đóng góp. Kiểm tra Git từ thư mục gốc, bao gồm mã Python trong `lavian-bot/`. Giữ nguyên thay đổi có sẵn của người khác. Không ghi bí mật hoặc dữ liệu nhân viên vào nhật ký.
 
 ## Coding standards
 
