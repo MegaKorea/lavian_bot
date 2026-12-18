@@ -1,0 +1,17 @@
+# Claude — per-machine
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# Node (scripts only; tiers have their own .gitignore)
+node_modules/

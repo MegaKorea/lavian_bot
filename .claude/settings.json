@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(node scripts/spec.mjs *)",
+      "Bash(node scripts/tier.mjs list)",
+      "Bash(node scripts/tier.mjs status)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git -C * status*)",
+      "Bash(git -C * diff*)",
+      "Bash(git -C * log*)",
+      "Bash(git add *)",
+      "Bash(git -C * add *)",
+      "Bash(git stash push*)",
+      "Bash(git -C * stash push*)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(mkdir -p *)",
+      "Bash(npm ci*)",
+      "Bash(npm install*)",
+      "Bash(npm test*)",
+      "Bash(npm run *)",
+      "Bash(npx tsc *)",
+      "Bash(npx prettier *)",
+      "Bash(npx vitest *)",
+      "Bash(pnpm *)",
+      "Bash(uv sync*)",
+      "Bash(uv run *)",
+      "Bash(go fmt *)",
+      "Bash(gofmt *)",
+      "Bash(go vet *)",
+      "Bash(go test *)",
+      "Bash(go build *)",
+      "Bash(go mod tidy)",
+      "Bash(go mod download)",
+      "Bash(golangci-lint run*)",
+      "Bash(docker compose config*)",
+      "Bash(docker compose ps*)",
+      "Bash(docker compose logs*)"
+    ],
+    "ask": [
+      "Bash(git commit*)",
+      "Bash(git -C * commit*)",
+      "Bash(git push*)",
+      "Bash(git -C * push*)",
+      "Bash(node scripts/tier.mjs add *)",
+      "Bash(docker compose up*)",
+      "Bash(docker compose down*)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(rm -rf /*)",
+      "Read(./.env)",
+      "Read(./**/.env)",
+      "Read(./**/.env.local)",
+      "Read(./**/.env.production)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.mjs\"", "timeout": 15 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\"", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/spec-sync.mjs\"", "timeout": 15 }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true
+  }
+}
