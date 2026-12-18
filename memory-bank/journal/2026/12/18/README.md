@@ -8,5 +8,6 @@
 | [02 · Memory Bank](02-memory-bank.md) | Codex | Tạo kho ghi chép, mẫu tài liệu và hướng dẫn bàn giao cho hai công cụ. |
 | [03 · Quy tắc viết code](03-coding-standards.md) | Codex | Đồng bộ quy tắc cho Codex và Claude Code theo yêu cầu của người dùng. |
 | [04 · Chuẩn bị PR tài liệu](04-docs-pr.md) | Codex | Cập nhật bàn giao, tách phạm vi PR và kiểm tra liên kết trên GitHub. |
+| [05 · Commit theo task](05-task-commits.md) | Codex | Lưu đặc tả và mã nguồn trên hai nhánh cục bộ, lập bảng tra commit. |
 
 Các số trên chỉ thứ tự công việc được ghi lại. REQ-001 và phần nền do Claude Code làm trước được ghi nhận là đầu vào. Không có nhật ký riêng đủ để dựng lại từng phiên Claude Code.
