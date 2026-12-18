@@ -30,13 +30,13 @@ jobs:
           --health-cmd "pg_isready -U lavian -d lavian_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Validate specifications
         working-directory: .
         run: node scripts/spec.mjs lint
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           python-version: "3.12"
           enable-cache: true
@@ -56,7 +56,7 @@ jobs:
         run: uv build --wheel
       - name: Deliver verified wheel from main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: lavian-${{ github.sha }}
           path: lavian-bot/dist/*.whl
