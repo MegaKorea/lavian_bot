@@ -10,3 +10,5 @@
 | [04 · Review TASK-001-02, chốt TASK-001-06](04-review-02-06.md) | Claude Code | Cả hai APPROVED, chuyển `reviewed`. CI đạt 483 test, không bỏ qua ca nào. |
 | [05 · Sửa lỗi đọc cache danh tính](05-cache-hotfix.md) | Claude Code | Sửa hai lỗi từ review TASK-001-06, thêm 21 ca test. Chờ CI với PostgreSQL. |
 | [06 · Validate TASK-001-06](06-validate-06.md) | Claude Code | Hotfix cache APPROVED, TASK-001-06 chuyển `done`. CI đạt 504 test, không bỏ qua ca nào. |
+| [07 · Bộ lọc văn bản TASK-001-20](07-text-filters.md) | Claude Code | Đủ mã và test, chuyển `implemented`. Chờ review và CI. |
+| [08 · Review TASK-001-20](08-review-20.md) | Claude Code | Vòng 1 có 3 lỗi major, đã sửa. Vòng 2 APPROVED, chuyển `reviewed`. |
