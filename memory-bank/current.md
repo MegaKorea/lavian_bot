@@ -1,12 +1,12 @@
 # Bàn giao · 19/12/2026
 
-[Nhật ký ngày](journal/2026/12/19/README.md) · [Phiên gần nhất](journal/2026/12/19/03-tasks-02-05.md) · [REQ-001](requirements/REQ-001.md)
+[Nhật ký ngày](journal/2026/12/19/README.md) · [Phiên gần nhất](journal/2026/12/19/06-validate-06.md) · [REQ-001](requirements/REQ-001.md)
 
-**Bàn giao Git** — [Bảng commit theo task](journal/2026/12/18/05-task-commits.md) ghi lại lịch sử trước khi hợp nhất. PR #1 và #2 đã merge. [PR #3](https://github.com/MegaKorea/lavian_bot/pull/3) tích hợp mã nguồn và CI/CD.
+**Bàn giao Git** — [Bảng commit theo task](journal/2026/12/18/05-task-commits.md) ghi lại lịch sử trước khi hợp nhất. PR #1, #2 và [#4](https://github.com/MegaKorea/lavian_bot/pull/4) đã merge. [PR #3](https://github.com/MegaKorea/lavian_bot/pull/3) tích hợp mã nguồn và CI/CD.
 
-**Đang làm** — Đã nối đủ tám lệnh quản trị Telegram. Mã [TASK-001-10](features/REQ-001/telegram.md) đã commit, spec giữ `pending` vì các task phụ thuộc chưa qua cổng. TASK-001-01, 03, 04 và 05 đã qua review. Task 01 còn chờ chạy Docker Compose để validate. Task 02 chờ CI chạy test migration.
+**Đang làm** — Đã nối đủ tám lệnh quản trị Telegram. Mã [TASK-001-10](features/REQ-001/telegram.md) đã commit, spec giữ `pending` vì các task phụ thuộc chưa qua cổng. [TASK-001-06](journal/2026/12/19/06-validate-06.md) đã `done`. TASK-001-01 đến 05 đã qua review, chưa validate. Task 01 và 02 còn cần chạy Docker Compose khi validate.
 
-**Điểm tiếp tục đề xuất** — [PR #4](https://github.com/MegaKorea/lavian_bot/pull/4) đã mở, CI đạt 430 test gồm các test cần PostgreSQL. CI phải chạy lại với ảnh pgvector để xác nhận [TASK-001-02](journal/2026/12/19/03-tasks-02-05.md), sau đó review task này và chốt TASK-001-06. Còn phải kiểm tra trên bot dev với Redis thật. Chạy TC-37 của TASK-001-01 trên máy có Docker.
+**Điểm tiếp tục đề xuất** — Hoàn thành TASK-001-20 (`in-progress`) để mở cổng cho TASK-001-07. Hai lỗi cache của TASK-001-06 [đã sửa](journal/2026/12/19/05-cache-hotfix.md) và đạt CI với PostgreSQL, nằm trong [PR #5](https://github.com/MegaKorea/lavian_bot/pull/5) đang mở. Còn [góp ý về test và DESIGN-001](journal/2026/12/19/04-review-02-06.md). Còn phải kiểm tra trên bot dev với Redis thật. Chạy TC-37 của TASK-001-01 trên máy có Docker.
 
 **Cần lưu ý**
 

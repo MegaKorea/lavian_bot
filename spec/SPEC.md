@@ -9,7 +9,7 @@ _Generated 2026-12-19 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 0/25 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 1/25 |
 
 ### Designs
 | ID | REQ | Status |
@@ -20,11 +20,11 @@ _Generated 2026-12-19 — do not edit between the markers._
 | ID | Title | Target | Size | Depends | Status |
 |---|---|---|---|---|---|
 | [TASK-001-01](tasks/TASK-001-01.md) | Scaffold dự án: pyproject, cấu trúc package, config, logging, docker compose, test harness | lavian-bot | M | — | `reviewed` |
-| [TASK-001-02](tasks/TASK-001-02.md) | Nền tảng DB: SQLAlchemy async, Alembic, migration schema REQ-001 | lavian-bot | S | TASK-001-01 | `in-progress` |
+| [TASK-001-02](tasks/TASK-001-02.md) | Nền tảng DB: SQLAlchemy async, Alembic, migration schema REQ-001 | lavian-bot | S | TASK-001-01 | `reviewed` |
 | [TASK-001-03](tasks/TASK-001-03.md) | Cổng gọi LLM qua LiteLLM (timeout, lỗi, fake cho test) | lavian-bot | S | TASK-001-01 | `reviewed` |
 | [TASK-001-04](tasks/TASK-001-04.md) | Session store ngắn hạn trong Redis (TTL 30 phút, /new) | lavian-bot | S | TASK-001-01 | `reviewed` |
 | [TASK-001-05](tasks/TASK-001-05.md) | Redis guards: rate limit, chống trùng update, khoá theo người dùng, throttle người lạ | lavian-bot | S | TASK-001-01 | `reviewed` |
-| [TASK-001-06](tasks/TASK-001-06.md) | Identity & permission service (Principal, duyệt/khoá/vai trò, cache) | lavian-bot | M | TASK-001-02 | `pending` |
+| [TASK-001-06](tasks/TASK-001-06.md) | Identity & permission service (Principal, duyệt/khoá/vai trò, cache) | lavian-bot | M | TASK-001-02 | `done` |
 | [TASK-001-07](tasks/TASK-001-07.md) | Bộ nhớ dài hạn: repository theo chủ sở hữu và bộ lọc dữ liệu nhạy cảm | lavian-bot | M | TASK-001-02, TASK-001-20 | `pending` |
 | [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `pending` |
 | [TASK-001-09](tasks/TASK-001-09.md) | Agent: system prompt, context builder, output guard | lavian-bot | M | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-20, TASK-001-21 | `pending` |

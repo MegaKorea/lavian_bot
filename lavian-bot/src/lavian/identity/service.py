@@ -1,7 +1,9 @@
 import asyncio
+import json
 import math
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import fields
 from typing import Literal
 
 import structlog
@@ -33,12 +35,25 @@ from lavian.identity.types import clean_text as clean_text
 
 log = structlog.get_logger()
 _profile = TypeAdapter(Principal)
+_PROFILE_KEYS = {field.name for field in fields(Principal)}
 
 
 PENDING_LIST_LIMIT = 50
 CACHE_TTL_MS = 60_000
 
 type Action = Literal["approve", "block", "unblock", "set_role", "set_department", "set_full_name"]
+
+
+def _decode_profile(raw: str | bytes, telegram_user_id: int) -> Principal | None:
+    """Return the cached profile, or None when the entry must be treated as a miss."""
+    try:
+        profile = _profile.validate_json(raw, strict=True)
+    except ValidationError:
+        return None
+    # Principal has defaults, so validation alone accepts an entry with missing keys.
+    if json.loads(raw).keys() != _PROFILE_KEYS or profile.telegram_user_id != telegram_user_id:
+        return None
+    return profile
 
 
 def _required(value: str | None, limit: int) -> str:
@@ -83,19 +98,17 @@ class IdentityService:
             return await self._read(telegram_user_id)
         key = f"idn:{telegram_user_id}"
         result = None
+        reading_db = False
         try:
             async with self.redis.pipeline() as pipe:
                 started = time.monotonic()
                 await pipe.watch(key)
                 raw = await pipe.get(key)
-                if raw:
-                    try:
-                        cached = _profile.validate_json(raw, strict=True)
-                        if cached.telegram_user_id == telegram_user_id:
-                            return cached
-                    except ValidationError:
-                        pass
+                if raw and (cached := _decode_profile(raw, telegram_user_id)):
+                    return cached
+                reading_db = True
                 result = await self._read(telegram_user_id)
+                reading_db = False
                 ttl = CACHE_TTL_MS - math.ceil((time.monotonic() - started) * 1000)
                 if ttl > 0:
                     pipe.multi()  # type: ignore[no-untyped-call]
@@ -105,6 +118,9 @@ class IdentityService:
             # A writer invalidated the profile during the SELECT. Never repopulate it.
             pass
         except (RedisError, TimeoutError) as exc:
+            if reading_db:
+                # A database timeout is not a cache failure: report it without a second read.
+                raise
             log.warning("identity.cache_error", error_type=type(exc).__name__)
         return result or await self._read(telegram_user_id)
 
