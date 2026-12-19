@@ -1,6 +1,26 @@
 from lavian.i18n.types import Lang
 
 CATALOG: dict[str, dict[Lang, str]] = {
+    "unsupported": {
+        Lang.VI: "Hiện tại mình chỉ hỗ trợ tin nhắn văn bản.",
+        Lang.EN: "I can only process text messages for now.",
+        Lang.ID: "Saat ini saya hanya bisa memproses pesan teks.",
+    },
+    "too_long": {
+        Lang.VI: "Tin nhắn quá dài (tối đa {max} ký tự). Anh/chị vui lòng rút gọn hoặc chia nhỏ.",
+        Lang.EN: "Your message exceeds {max} characters. Please shorten or split it.",
+        Lang.ID: "Pesan Anda melebihi {max} karakter. Silakan persingkat atau bagi pesan.",
+    },
+    "rate_window.minute": {Lang.VI: "phút", Lang.EN: "minute", Lang.ID: "menit"},
+    "rate_window.day": {Lang.VI: "ngày", Lang.EN: "day", Lang.ID: "hari"},
+    "rate_limited": {
+        Lang.VI: "Anh/chị đã chạm giới hạn {limit} tin/{window}. "
+        "Có thể dùng lại lúc {reset_at:%H:%M}.",
+        Lang.EN: "You reached the limit of {limit} messages per {window}. "
+        "Try again at {reset_at:%H:%M}.",
+        Lang.ID: "Anda telah mencapai batas {limit} pesan per {window}. "
+        "Silakan coba lagi pukul {reset_at:%H:%M}.",
+    },
     "activated": {
         Lang.VI: "Tài khoản đã được kích hoạt, chào anh/chị {full_name}!",
         Lang.EN: "Your account is active. Welcome, {full_name}!",

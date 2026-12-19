@@ -2,19 +2,25 @@ from collections.abc import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 import structlog
+from telegram import Update
+from telegram.ext import ContextTypes
 
 from lavian.bot import admin_parser as parser
-from lavian.bot.commands import CommandRegistry
+from lavian.bot.commands import BotApplication, add_command
+from lavian.bot.container import Container
+from lavian.bot.sender import send_text
 from lavian.core.config import get_settings
 from lavian.i18n.resolve import resolve_display_language
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
+from lavian.identity.policy import PermissionPolicy
 from lavian.identity.service import PENDING_LIST_LIMIT, IdentityService
 from lavian.identity.types import (
     InvalidStatusTransition,
     LastAdminError,
     NotFound,
     PendingAccount,
+    Permission,
     PermissionDenied,
     Principal,
     Role,
@@ -24,7 +30,7 @@ log = structlog.get_logger()
 COMMANDS = ("pending", "approve", "block", "unblock", "setrole", "setdept", "setname", "whois")
 DISPLAY_LIMIT = 64
 type SendNotice = Callable[[int, str], Awaitable[None]]
-type PendingHook = Callable[[PendingAccount], Awaitable[None]]
+ORDER = 20
 
 
 def _display(account: PendingAccount) -> str:
@@ -141,14 +147,26 @@ class AdminCommands:
         )
 
 
-def register(
-    registry: CommandRegistry,
-    identity: IdentityService,
-    on_pending_registered: list[PendingHook],
-    send: SendNotice | None,
-) -> AdminCommands:
-    handlers = AdminCommands(identity, send)
+def register(application: BotApplication, container: Container) -> None:
+    async def notify(uid: int, text: str) -> None:
+        await send_text(application.bot, uid, text)
+
+    handlers = AdminCommands(container.identity, notify)
+    container.on_pending_registered.append(handlers.notify_admins)
+
+    async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = update.message
+        data = context.user_data
+        if not message or not message.text or not data:
+            return
+        actor, lang = data["principal"], data["lang"]
+        if PermissionPolicy.allows(actor, Permission.MANAGE_EMPLOYEES):
+            command, *args = message.text[1:].split(maxsplit=1)
+            name = command.partition("@")[0].casefold()
+            text = await handlers.reply(name, actor, lang, args[0] if args else "")
+        else:
+            text = container.registry.render(actor, lang, unknown=True)
+        await send_text(context.bot, message.chat_id, text)
+
     for name in COMMANDS:
-        registry.add(name, f"cmd.{name}.desc", Role.ADMIN)
-    on_pending_registered.append(handlers.notify_admins)
-    return handlers
+        add_command(application, container.registry, name, handle, f"cmd.{name}.desc", Role.ADMIN)

@@ -17,7 +17,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from lavian.core import clock
-from lavian.core.config import get_settings
+from lavian.core.config import Settings, get_settings
 
 _MINUTE_FORMAT: Final = "%Y%m%d%H%M"
 _DAY_FORMAT: Final = "%Y%m%d"
@@ -50,12 +50,13 @@ class RateDecision:
 class RateLimiter:
     """Messages per employee and fixed window (minute or day of ``TIMEZONE``), AC-16."""
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, settings: Settings | None = None) -> None:
+        self._settings = settings
         self._redis = redis
 
     async def hit(self, employee_id: int, kind: Literal["minute", "day"]) -> RateDecision:
         """Count one message and tell whether it is within the quota."""
-        settings = get_settings()
+        settings = self._settings or get_settings()
         now = clock.now()
         if kind == "minute":
             limit, ttl = settings.rate_limit_per_minute, _MINUTE_TTL
@@ -80,13 +81,14 @@ class RateLimiter:
 class StartLimiter:
     """Caps ``/start`` per Telegram ID and minute for people who are not ACTIVE."""
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, settings: Settings | None = None) -> None:
+        self._settings = settings
         self._redis = redis
 
     async def allow(self, telegram_user_id: int) -> bool:
         key = f"rl:s:{telegram_user_id}:{clock.now().strftime(_MINUTE_FORMAT)}"
         count = await _count(self._redis, key, _MINUTE_TTL)
-        return count <= get_settings().start_rate_limit_per_minute
+        return count <= (self._settings or get_settings()).start_rate_limit_per_minute
 
 
 class UpdateDeduper:
@@ -102,11 +104,12 @@ class UpdateDeduper:
 class AnonThrottle:
     """Limits fixed replies to strangers and blocked people (A6a)."""
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, settings: Settings | None = None) -> None:
+        self._settings = settings
         self._redis = redis
 
     async def allow(self, telegram_user_id: int) -> bool:
-        window_seconds = get_settings().fixed_reply_throttle_seconds
+        window_seconds = (self._settings or get_settings()).fixed_reply_throttle_seconds
         if window_seconds == 0:
             return True
         key = f"anon:{telegram_user_id}"
@@ -162,7 +165,8 @@ class UserLock:
     TTL_SECONDS: Final = 60
     POLL_SECONDS: Final = 0.1
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, settings: Settings | None = None) -> None:
+        self._settings = settings
         self._redis = redis
         self._enter = redis.register_script(_ENTER_SCRIPT)
         self._leave = redis.register_script(_LEAVE_SCRIPT)
@@ -177,7 +181,7 @@ class UserLock:
         wait is over.
         """
         if wait_seconds is None:
-            wait_seconds = get_settings().user_lock_wait_seconds
+            wait_seconds = (self._settings or get_settings()).user_lock_wait_seconds
         keys = [f"lock:user:{employee_id}", f"lockq:{employee_id}"]
         token = secrets.token_hex(16)
         try:

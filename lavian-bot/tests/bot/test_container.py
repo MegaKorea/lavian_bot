@@ -1,0 +1,96 @@
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from telegram.ext import AIORateLimiter
+
+from lavian.bot.app import build_application
+from lavian.bot.container import build_container
+from lavian.db.models import MemoryCategory, MemoryItem
+from lavian.memory.long_term.snapshots import MemoryLockTimeout
+
+
+async def test_application_lifecycle(settings, fake_redis, monkeypatch):
+    settings.admin_telegram_ids = [11]
+    services = build_container(settings, redis=fake_redis)
+    bootstrap = AsyncMock()
+    monkeypatch.setattr(services.identity, "bootstrap_admins", bootstrap)
+    app = build_application(services)
+    assert isinstance(app.bot.rate_limiter, AIORateLimiter)
+    assert app.concurrent_updates == 64
+    await app.post_init(app)
+    bootstrap.assert_awaited_once_with([11])
+    await app.post_shutdown(app)
+
+
+async def test_snapshot_index_and_forget_ids_are_scoped(settings, fake_redis):
+    services = build_container(settings, redis=fake_redis)
+    store = services.snapshots
+    session = uuid4()
+    try:
+        for uid in (1, 2):
+            await store.put(uid, session, 1, "question", "answer")
+            await store.put(uid, session, 2, "second", "answer")
+            assert await fake_redis.ttl(f"xtidx:{uid}") > settings.memory_snapshot_ttl_seconds
+            assert (await store.get(uid, session, 1)).user_text == "question"
+        await store.delete(1, session, 1)
+        assert await store.get(1, session, 1) is None
+        assert await store.delete_all(1) == 1
+        assert await store.get(1, session, 2) is None
+        assert await store.get(2, session, 2) is not None
+        await services.pending_forget.add(1, session, 2)
+        await fake_redis.sadd("dnr:1", "malformed")
+        assert await services.pending_forget.members(1) == [(session, 2)]
+        assert await services.pending_forget.members(2) == []
+        await services.pending_forget.clear(1)
+        assert await services.pending_forget.members(1) == []
+    finally:
+        await services.close()
+
+
+async def test_memory_lock_is_exclusive_per_employee(settings, fake_redis):
+    services = build_container(settings, redis=fake_redis)
+    services.memory_lock.wait = 0
+    try:
+        async with services.memory_lock(1):
+            async with services.memory_lock(2):
+                assert await fake_redis.exists("memlock:2")
+            with pytest.raises(MemoryLockTimeout):
+                async with services.memory_lock(1):
+                    pytest.fail("entered a busy lock")
+        assert not await fake_redis.exists("memlock:1")
+    finally:
+        await services.close()
+
+
+@pytest.mark.db
+async def test_owner_scoped_memory_access(settings, identity, fake_redis):
+    engine = identity.sessions.kw["bind"]
+    async with engine.begin() as connection:
+        await connection.run_sync(MemoryItem.__table__.create)
+    services = build_container(settings, redis=fake_redis, engine=engine)
+    await identity.bootstrap_admins([22])
+    a, b = await identity.list_admins()
+    session_id = uuid4()
+    async with identity.sessions.begin() as session:
+        items = [
+            MemoryItem(
+                employee_id=p.employee_id,
+                category=MemoryCategory.WORK,
+                content={"vi": "A", "en": "B", "id": "C"},
+                source_session_id=session_id,
+                source_turn=1,
+                source_at=datetime.now(UTC),
+            )
+            for p in (a, b)
+        ]
+        session.add_all(items)
+    memory = services.memory
+    rows, count = await memory.list(a.employee_id)
+    assert [item.id for item in rows] == [items[0].id] and count == 1
+    assert not await memory.delete(a.employee_id, items[1].id)
+    assert await memory.delete_by_source(a.employee_id, session_id, 1) == 1
+    assert await memory.delete_all(a.employee_id) == 0
+    assert len(await memory.relevant_for(b.employee_id, "query", 1)) == 1
+    assert await memory.delete_all(b.employee_id) == 1
