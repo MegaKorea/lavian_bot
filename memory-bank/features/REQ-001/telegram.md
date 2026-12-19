@@ -22,4 +22,4 @@ Container có dịch vụ đọc và xóa bộ nhớ theo chủ sở hữu, snap
 
 ## Bằng chứng
 
-[Kết quả kiểm tra ngày 19/12/2026](../../journal/2026/12/19/02-task-10.md). Chưa chạy các test cần PostgreSQL, bot dev và Redis thật.
+[Kết quả kiểm tra ngày 19/12/2026](../../journal/2026/12/19/02-task-10.md). CI đạt 430 test với PostgreSQL 16. Chưa thử bot dev và Redis thật.
