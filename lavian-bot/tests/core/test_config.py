@@ -38,6 +38,8 @@ def test_config_loads_defaults_from_env() -> None:
         "llm_api_base": None,
         "llm_timeout_seconds": 30,
         "llm_max_output_tokens": 1024,
+        "llm_temperature": None,
+        "llm_memory_temperature": None,
         "rate_limit_per_minute": 10,
         "rate_limit_per_day": 100,
         "start_rate_limit_per_minute": 5,
@@ -88,6 +90,15 @@ def test_env_overrides_default(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.fixed_reply_throttle_seconds == 0
 
 
+@pytest.mark.parametrize(("value", "expected"), [("", None), ("0", 0), (" 0.7 ", 0.7), ("2", 2)])
+@pytest.mark.parametrize("name", ["LLM_TEMPERATURE", "LLM_MEMORY_TEMPERATURE"])
+def test_optional_temperature(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, expected: float | None
+) -> None:
+    monkeypatch.setenv(name, value)
+    assert getattr(get_settings(), name.lower()) == expected
+
+
 @pytest.mark.parametrize("empty", [False, True], ids=["unset", "empty"])
 @pytest.mark.parametrize("name", REQUIRED)
 def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, empty: bool) -> None:
@@ -111,6 +122,13 @@ def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, em
         ("RATE_LIMIT_PER_MINUTE", "-1"),
         ("MAX_MESSAGE_CHARS", "0"),
         ("FIXED_REPLY_THROTTLE_SECONDS", "-1"),
+        ("LLM_TEMPERATURE", "abc"),
+        ("LLM_TEMPERATURE", "-0.1"),
+        ("LLM_TEMPERATURE", "2.1"),
+        ("LLM_TEMPERATURE", "nan"),
+        ("LLM_TEMPERATURE", "inf"),
+        ("LLM_MEMORY_TEMPERATURE", "-0.1"),
+        ("LLM_MEMORY_TEMPERATURE", "nan"),
         ("TIMEZONE", "Not/AZone"),
         ("TIMEZONE", "../etc"),
         ("TIMEZONE", "Asia"),

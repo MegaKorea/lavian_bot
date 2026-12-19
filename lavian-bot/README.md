@@ -40,7 +40,8 @@ Marker `db` cần PostgreSQL của Docker Compose, marker `llm_eval` gọi model
 
 ## Chạy bot ở chế độ polling
 
-Bản hiện tại hỗ trợ `/start`, `/help`, `/setname` và `/whois` trong chat riêng.
+Trong chat riêng, nhân viên gửi `/start` để đăng ký và `/help` để xem lệnh theo quyền.
+Admin đang hoạt động nhận thông báo khi có yêu cầu mới.
 Đặt `TELEGRAM_BOT_TOKEN` và `ADMIN_TELEGRAM_IDS` trong `.env`, khởi động PostgreSQL và Redis, rồi chạy
 
 ```powershell
@@ -48,13 +49,25 @@ uv run alembic upgrade head
 uv run lavian bot --polling
 ```
 
-Admin có thể gửi `/setname 123456789; Nguyễn Văn An` rồi dùng `/whois 123456789` để kiểm tra.
-Thay số trong ví dụ bằng Telegram ID của tài khoản đang hoạt động hoặc bị khóa.
+| Lệnh quản trị | Tác dụng |
+|---|---|
+| `/pending` | Xem tối đa 50 yêu cầu cũ nhất chưa duyệt |
+| `/approve <tg_id>; <Họ tên>; <Bộ phận>; employee` | Kích hoạt tài khoản mới hoặc đang chờ duyệt và thông báo cho nhân viên |
+| `/whois <tg_id>` | Xem họ tên, bộ phận, vai trò và trạng thái |
+| `/setname <tg_id>; <Họ tên>` | Đổi họ tên |
+| `/setdept <tg_id>; <Bộ phận>` | Đổi bộ phận |
+| `/setrole <tg_id> manager` | Đổi vai trò |
+| `/block <tg_id>` | Khóa tài khoản đang hoạt động và kết thúc phiên chat |
+| `/unblock <tg_id>` | Mở khóa tài khoản và bắt đầu lại với phiên trống |
+
+Thay `<tg_id>` bằng Telegram ID dạng số. Vai trò hợp lệ gồm `employee`, `manager`,
+`director` và `admin`. Phải còn ít nhất một admin đang hoạt động.
+Được phép sửa hồ sơ tài khoản đang hoạt động hoặc bị khóa. Bộ phận dài 1–100 ký tự.
 Tên sau khi chuẩn hóa phải dài 1–128 ký tự và không chứa dấu chấm phẩy.
 Admin có thể dùng ID của mình để đặt tên cho lần chào tiếp theo bằng `/start`.
 
 Để chạy kiểm thử tích hợp, đặt `TEST_DATABASE_URL` thành URL `postgresql+asyncpg` của
-database thử nghiệm rồi chạy `uv run pytest tests/test_setname.py`. Mỗi test tạo và xóa
+database thử nghiệm rồi chạy `uv run pytest tests/identity tests/bot tests/test_setname.py`. Mỗi test tạo và xóa
 một schema riêng, dùng Redis giả lập và không gửi tin nhắn đến Telegram.
 
 ## Chạy API webhook

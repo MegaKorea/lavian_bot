@@ -1,23 +1,16 @@
-import os
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.schema import CreateSchema, DropSchema
-from telegram import Chat, Message, MessageEntity, Update, User
-from telegram.ext import Application, ExtBot
+from telegram import User
 
 from lavian.bot.admin_parser import parse_setname
-from lavian.bot.app import ProfileCommands, register_profiles
-from lavian.db.engine import create_session_factory
-from lavian.db.models import Department, Employee, EmployeeStatus, Role
+from lavian.db.models import Employee, EmployeeStatus, Role
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
-from lavian.identity.service import IdentityService, clean_text
+from lavian.identity.service import clean_text
 from lavian.identity.types import PermissionDenied
+from tests.bot.fakes import TelegramHarness
 
 ADMIN = User(11, "Admin", False)
 STAFF = User(22, "Staff", False)
@@ -46,37 +39,24 @@ def test_clean_name():
 
 
 @pytest.fixture
-async def commands(settings, fake_redis):
-    url = os.getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("set TEST_DATABASE_URL to a PostgreSQL asyncpg test database")
-    schema = "test_name_" + uuid4().hex
-    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(CreateSchema(schema))
-            await conn.run_sync(Department.__table__.create)
-            await conn.run_sync(Employee.__table__.create)
-        sessions = create_session_factory(engine)
-        service = IdentityService(sessions, fake_redis)
-        await service.bootstrap_admins([11])
-        async with sessions.begin() as session:
-            session.add_all(
-                [
-                    Employee(
-                        telegram_user_id=uid,
-                        full_name="Old",
-                        status=status,
-                        welcomed_at=datetime.now(UTC),
-                    )
-                    for uid, status in [(22, EmployeeStatus.ACTIVE), (33, EmployeeStatus.BLOCKED)]
-                ]
-            )
-        yield ProfileCommands(service)
-    finally:
-        async with engine.begin() as conn:
-            await conn.execute(DropSchema(schema, if_exists=True, cascade=True))
-        await engine.dispose()
+async def commands(identity, settings, fake_redis):
+    async with identity.sessions.begin() as session:
+        session.add_all(
+            [
+                Employee(
+                    telegram_user_id=uid,
+                    full_name="Old",
+                    status=status,
+                    welcomed_at=datetime.now(UTC),
+                )
+                for uid, status in [(22, EmployeeStatus.ACTIVE), (33, EmployeeStatus.BLOCKED)]
+            ]
+        )
+    settings.rate_limit_per_minute = 100
+    harness = TelegramHarness(settings, fake_redis, identity)
+    async with harness.app:
+        yield harness
+    await harness.container.close()
 
 
 @pytest.mark.db
@@ -142,26 +122,10 @@ async def test_ac29_non_admin_cannot_setname(commands):
 
 
 @pytest.mark.db
-async def test_telegram_setname(commands, monkeypatch):
-    send = AsyncMock()
-    monkeypatch.setattr(ExtBot, "send_message", send)
-    monkeypatch.setattr(ExtBot, "initialize", AsyncMock())
-    app = Application.builder().token("123:test").build()
-    register_profiles(app, commands.identity)
-    async with app:
-        for kind in ("group", "private"):
-            msg = Message(
-                1,
-                datetime.now(UTC),
-                Chat(11, kind),
-                from_user=ADMIN,
-                text="/setname 22; Nguyễn An",
-                entities=[MessageEntity("bot_command", 0, 8)],
-            )
-            msg.set_bot(app.bot)
-            await app.process_update(Update(1, message=msg))
-    send.assert_awaited_once()
-    assert send.await_args.kwargs["text"] == "Đã cập nhật họ tên của 22: Nguyễn An"
+async def test_telegram_setname(commands):
+    for kind in ("group", "private"):
+        await commands.dispatch(ADMIN, "/setname 22; Nguyễn An", chat_type=kind)
+    assert commands.bot.texts == ["Đã cập nhật họ tên của 22: Nguyễn An"]
 
 
 @pytest.mark.db

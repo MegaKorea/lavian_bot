@@ -15,6 +15,8 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 # Telegram user IDs are stored as PostgreSQL bigint.
 TelegramId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
 
+Temperature = Annotated[float, Field(ge=0, le=2, allow_inf_nan=False)]
+
 
 class LogSettings(BaseSettings):
     """The only setting needed before the rest of the configuration is available."""
@@ -61,13 +63,17 @@ class Settings(LogSettings):
     redis_url: SecretStr
     celery_broker_url: SecretStr
 
-    # LLM. The key may instead come from the provider's own variable read by LiteLLM.
+    # LLM. The key may instead come from the provider's own variable read by LiteLLM,
+    # which must be in the real environment: LiteLLM does not see ``.env``.
     llm_model: str
     llm_memory_model: str
     llm_api_key: SecretStr | None = None
     llm_api_base: str | None = None
     llm_timeout_seconds: PositiveInt = 30
     llm_max_output_tokens: PositiveInt = 1024
+    # None is not sent: some models reject the parameter.
+    llm_temperature: Temperature | None = None
+    llm_memory_temperature: Temperature | None = None
 
     # Limits
     rate_limit_per_minute: PositiveInt = 10

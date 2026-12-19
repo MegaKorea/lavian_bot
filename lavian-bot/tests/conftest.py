@@ -2,18 +2,25 @@
 
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import fakeredis
 import pytest
 import structlog
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from lavian.core import clock
 from lavian.core.config import Settings, get_settings
 from lavian.core.logging import NOISY_LOGGERS, AllowlistFormatter, configure_logging
+from lavian.db.engine import create_session_factory
+from lavian.db.models import Department, Employee
+from lavian.identity.service import IdentityService
 
 FAKE_ENV = {
     "TELEGRAM_BOT_TOKEN": "123:TEST",
@@ -122,3 +129,25 @@ def log_capture() -> LogCapture:
     capture = LogCapture()
     logging.getLogger().addHandler(capture)
     return capture
+
+
+@pytest.fixture
+async def identity(settings, fake_redis):
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("set TEST_DATABASE_URL to a PostgreSQL asyncpg test database")
+    schema = "test_identity_" + uuid4().hex
+    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(CreateSchema(schema))
+            await conn.run_sync(Department.__table__.create)
+            await conn.run_sync(Employee.__table__.create)
+        sessions = create_session_factory(engine)
+        service = IdentityService(sessions, fake_redis)
+        await service.bootstrap_admins([11])
+        yield service
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(DropSchema(schema, if_exists=True, cascade=True))
+        await engine.dispose()

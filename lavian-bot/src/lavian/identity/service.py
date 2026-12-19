@@ -1,51 +1,86 @@
 import asyncio
 import math
 import time
-import unicodedata
+from collections.abc import Awaitable, Callable
+from typing import Literal
 
 import structlog
 from pydantic import TypeAdapter, ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError, WatchError
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lavian.core import clock
 from lavian.db.engine import session_scope
-from lavian.db.models import Employee
+from lavian.i18n.types import Lang
+from lavian.identity import repository as repo
 from lavian.identity.policy import PermissionPolicy
-from lavian.identity.repository import read_profile
 from lavian.identity.types import (
+    DEPARTMENT_LIMIT,
+    NAME_LIMIT,
     EmployeeStatus,
     InvalidStatusTransition,
-    NotFound,
+    LastAdminError,
+    PendingAccount,
     Permission,
     PermissionDenied,
     Principal,
     Role,
+    display_name_or_none,
+    language_code_or_none,
 )
+from lavian.identity.types import clean_text as clean_text
 
 log = structlog.get_logger()
 _profile = TypeAdapter(Principal)
 
 
-def clean_text(value: str) -> str:
-    spaced = " ".join(value.split())
-    visible = "".join(c for c in spaced if unicodedata.category(c) not in {"Cc", "Cf", "Cs"})
-    return unicodedata.normalize("NFC", " ".join(visible.split()))
+PENDING_LIST_LIMIT = 50
+CACHE_TTL_MS = 60_000
+
+type Action = Literal["approve", "block", "unblock", "set_role", "set_department", "set_full_name"]
+
+
+def _required(value: str | None, limit: int) -> str:
+    text = clean_text(value or "")
+    if not 1 <= len(text) <= limit:
+        raise ValueError("invalid profile field")
+    return text
+
+
+def _require_admin(actor: Principal) -> None:
+    if not PermissionPolicy.allows(actor, Permission.MANAGE_EMPLOYEES):
+        raise PermissionDenied
+
+
+def _validate_transition(action: Action, status: EmployeeStatus) -> None:
+    required = {
+        "approve": EmployeeStatus.PENDING,
+        "block": EmployeeStatus.ACTIVE,
+        "unblock": EmployeeStatus.BLOCKED,
+    }.get(action)
+    if (required and status != required) or (not required and status == EmployeeStatus.PENDING):
+        raise InvalidStatusTransition(status)
 
 
 class IdentityService:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], redis: Redis):
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        redis: Redis,
+        on_status_changed: Callable[[int], Awaitable[None]] | None = None,
+    ):
+        self.on_status_changed = on_status_changed
         self.sessions = sessions
         self.redis = redis
 
     async def _read(self, uid: int) -> Principal:
         async with self.sessions() as session:
-            return await read_profile(session, uid)
+            return await repo.read_profile(session, uid)
 
-    async def get_principal(self, telegram_user_id: int) -> Principal:
+    async def get_principal(self, telegram_user_id: int, *, fresh: bool = False) -> Principal:
+        if fresh:
+            return await self._read(telegram_user_id)
         key = f"idn:{telegram_user_id}"
         result = None
         try:
@@ -61,7 +96,7 @@ class IdentityService:
                     except ValidationError:
                         pass
                 result = await self._read(telegram_user_id)
-                ttl = 60000 - math.ceil((time.monotonic() - started) * 1000)
+                ttl = CACHE_TTL_MS - math.ceil((time.monotonic() - started) * 1000)
                 if ttl > 0:
                     pipe.multi()  # type: ignore[no-untyped-call]
                     pipe.set(key, _profile.dump_json(result), px=ttl)
@@ -89,99 +124,158 @@ class IdentityService:
                 error_type = type(exc).__name__
         log.warning("identity.cache_invalidate_failed", error_type=error_type)
 
+    async def _change(
+        self,
+        actor: Principal,
+        uid: int,
+        action: Action,
+        *,
+        role: Role | None = None,
+        name: str | None = None,
+        department: str | None = None,
+    ) -> Principal:
+        _require_admin(actor)
+        if action in ("approve", "set_role"):
+            if role is None:
+                raise ValueError("missing role")
+            role = Role(role)
+        if action in ("approve", "set_full_name"):
+            name = _required(name, NAME_LIMIT)
+        if action in ("approve", "set_department"):
+            department = _required(department, DEPARTMENT_LIMIT)
+
+        removing = action == "block" or (action == "set_role" and role != Role.ADMIN)
+        details: dict[str, str] = {}
+        async with session_scope(self.sessions) as session:
+            admins = await repo.lock_admins(session) if removing else set()
+            if action == "approve":
+                await repo.ensure_pending(session, uid)
+            target = await repo.lock_employee(session, uid)
+            if removing and admins == {target.id}:
+                raise LastAdminError
+            # The cached principal may predate a demotion or block.
+            if not await repo.active_admin(session, actor):
+                raise PermissionDenied
+            _validate_transition(action, target.status)
+            if name is not None:
+                target.full_name = name
+            if department is not None:
+                target.department_id = await repo.department_id(session, department)
+            if role is not None:
+                target.role = role
+                details["role"] = role.value
+            if action == "approve":
+                target.approved_by = actor.employee_id
+                target.approved_at = clock.now()
+            if action in ("approve", "block", "unblock"):
+                blocked = action == "block"
+                target.status = EmployeeStatus.BLOCKED if blocked else EmployeeStatus.ACTIVE
+                target.blocked_at = clock.now() if blocked else None
+                details["status"] = target.status.value
+            result = await repo.read_profile(session, uid)
+            employee_id = target.id
+
+        await self._invalidate(uid)
+        logger = log.bind(actor_employee_id=actor.employee_id, target_employee_id=employee_id)
+        match action:
+            case "approve":
+                logger.info("admin.approve", **details)
+            case "block":
+                logger.info("admin.block", **details)
+            case "unblock":
+                logger.info("admin.unblock", **details)
+            case "set_role":
+                logger.info("admin.set_role", **details)
+            case "set_department":
+                logger.info("admin.set_department")
+            case "set_full_name":
+                logger.info("admin.set_full_name")
+        if action in ("block", "unblock") and self.on_status_changed:
+            try:
+                await self.on_status_changed(employee_id)
+            except Exception as exc:
+                # The status change has already committed. Do not invite a retry.
+                log.warning("identity.status_hook_failed", error_type=type(exc).__name__)
+        return result
+
+    async def approve(
+        self, actor: Principal, telegram_user_id: int, full_name: str, department: str, role: Role
+    ) -> Principal:
+        return await self._change(
+            actor, telegram_user_id, "approve", role=role, name=full_name, department=department
+        )
+
+    async def block(self, actor: Principal, telegram_user_id: int) -> Principal:
+        return await self._change(actor, telegram_user_id, "block")
+
+    async def unblock(self, actor: Principal, telegram_user_id: int) -> Principal:
+        return await self._change(actor, telegram_user_id, "unblock")
+
+    async def set_role(self, actor: Principal, telegram_user_id: int, role: Role) -> Principal:
+        return await self._change(actor, telegram_user_id, "set_role", role=role)
+
+    async def set_department(
+        self, actor: Principal, telegram_user_id: int, department: str
+    ) -> Principal:
+        return await self._change(actor, telegram_user_id, "set_department", department=department)
+
     async def set_full_name(
         self, actor: Principal, telegram_user_id: int, full_name: str
     ) -> Principal:
-        if not PermissionPolicy.allows(actor, Permission.MANAGE_EMPLOYEES):
-            raise PermissionDenied
-        name = clean_text(full_name)
-        if not 1 <= len(name) <= 128 or ";" in name:
-            raise ValueError("invalid full name")
-        async with session_scope(self.sessions) as session:
-            # Recheck the actor even if Redis still holds a revoked admin profile.
-            # Lock in a stable order when two admins rename each other.
-            rows = await session.scalars(
-                select(Employee)
-                .where(Employee.telegram_user_id.in_([actor.telegram_user_id, telegram_user_id]))
-                .order_by(Employee.id)
-                .with_for_update(key_share=True)
-            )
-            users = {e.telegram_user_id: e for e in rows}
-            admin = users.get(actor.telegram_user_id)
-            if (
-                admin is None
-                or admin.id != actor.employee_id
-                or admin.role != Role.ADMIN
-                or admin.status != EmployeeStatus.ACTIVE
-            ):
+        return await self._change(actor, telegram_user_id, "set_full_name", name=full_name)
+
+    async def list_pending(self, actor: Principal) -> list[PendingAccount]:
+        _require_admin(actor)
+        async with self.sessions() as session:
+            if not await repo.active_admin(session, actor):
                 raise PermissionDenied
-            target = users.get(telegram_user_id)
-            if target is None:
-                raise NotFound
-            if target.status not in (EmployeeStatus.ACTIVE, EmployeeStatus.BLOCKED):
-                raise InvalidStatusTransition(target.status)
-            target.full_name = name
-            result = await read_profile(session, telegram_user_id)
-        await self._invalidate(telegram_user_id)
-        log.info(
-            "admin.set_full_name",
-            actor_employee_id=actor.employee_id,
-            target_employee_id=result.employee_id,
-        )
-        return result
+            return await repo.pending_accounts(session, PENDING_LIST_LIMIT)
+
+    async def list_admins(self) -> list[Principal]:
+        async with self.sessions() as session:
+            return await repo.admins(session)
 
     async def bootstrap_admins(self, telegram_user_ids: list[int]) -> None:
         for uid in telegram_user_ids:
-            values = dict(role=Role.ADMIN, status=EmployeeStatus.ACTIVE, approved_at=clock.now())
             async with session_scope(self.sessions) as session:
-                changed = await session.scalar(
-                    insert(Employee)
-                    .values(telegram_user_id=uid, **values)
-                    .on_conflict_do_update(
-                        index_elements=[Employee.telegram_user_id],
-                        set_={**values, "updated_at": clock.now()},
-                        where=Employee.status == EmployeeStatus.PENDING,
-                    )
-                    .returning(Employee.id)
-                )
-            if changed is not None:
+                changed = await repo.bootstrap(session, uid)
+            if changed:
                 await self._invalidate(uid)
 
     async def register_pending(
         self, telegram_user_id: int, display_name: str | None, language_code: str | None
     ) -> tuple[Principal, bool]:
-        code = (language_code or "")[:16]
-        if not code.strip() or any(unicodedata.category(c) in {"Cc", "Cf"} for c in code):
-            code = ""
+        code = language_code_or_none(language_code)
         async with session_scope(self.sessions) as session:
-            created = (
-                await session.scalar(
-                    insert(Employee)
-                    .values(
-                        telegram_user_id=telegram_user_id,
-                        telegram_display_name=clean_text(display_name or "")[:128] or None,
-                        telegram_language_code=code or None,
-                    )
-                    .on_conflict_do_nothing(index_elements=[Employee.telegram_user_id])
-                    .returning(Employee.id)
-                )
-                is not None
+            created = await repo.ensure_pending(
+                session, telegram_user_id, display_name_or_none(display_name), code
             )
             changed = created
             if not created and code:
-                row = await session.scalar(
-                    select(Employee)
-                    .where(Employee.telegram_user_id == telegram_user_id)
-                    .with_for_update(key_share=True)
-                )
-                if (
-                    row
-                    and row.status == EmployeeStatus.PENDING
-                    and row.telegram_language_code != code
-                ):
-                    row.telegram_language_code = code
-                    changed = True
-            profile = await read_profile(session, telegram_user_id)
+                changed = await repo.update_code(session, telegram_user_id, code, pending_only=True)
+            profile = await repo.read_profile(session, telegram_user_id)
         if changed:
             await self._invalidate(telegram_user_id)
         return profile, created
+
+    async def mark_welcomed(self, employee_id: int) -> None:
+        async with session_scope(self.sessions) as session:
+            uid = await repo.mark_welcomed(session, employee_id)
+        await self._invalidate(uid)
+
+    async def set_preferred_language(self, principal: Principal, lang: Lang) -> None:
+        if not PermissionPolicy.allows(principal, Permission.CHAT):
+            raise PermissionDenied
+        async with session_scope(self.sessions) as session:
+            if not await repo.prefer_language(session, principal, Lang(lang)):
+                raise PermissionDenied
+        await self._invalidate(principal.telegram_user_id)
+
+    async def update_telegram_language(self, telegram_user_id: int, code: str) -> None:
+        valid = language_code_or_none(code)
+        if not valid:
+            return
+        async with session_scope(self.sessions) as session:
+            changed = await repo.update_code(session, telegram_user_id, valid)
+        if changed:
+            await self._invalidate(telegram_user_id)

@@ -1,8 +1,15 @@
 """`LLMGateway` calling the configured provider through the LiteLLM SDK."""
 
 import asyncio
+import os
 import time
 from typing import Any, Final
+
+# LiteLLM reads these while it is imported, so they must be set first. By default it copies
+# the .env file, secrets included, into os.environ and downloads its model price and header
+# lists from GitHub. A value already in the environment wins.
+os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
+os.environ.setdefault("LITELLM_OFFLINE_MODE", "true")
 
 import litellm
 import structlog
@@ -31,6 +38,10 @@ class LiteLLMGateway:
             "chat": settings.llm_model,
             "memory": settings.llm_memory_model,
         }
+        self._temperatures: dict[Purpose, float | None] = {
+            "chat": settings.llm_temperature,
+            "memory": settings.llm_memory_temperature,
+        }
         litellm.turn_off_message_logging = True
         litellm.suppress_debug_info = True
 
@@ -48,6 +59,9 @@ class LiteLLMGateway:
             "messages": [_message_param(message) for message in messages],
             "max_tokens": self._settings.llm_max_output_tokens,
         }
+        temperature = self._temperatures[purpose]
+        if temperature is not None:
+            request["temperature"] = temperature
         if tools:
             request["tools"] = [_tool_param(tool) for tool in tools]
         if json_mode:
