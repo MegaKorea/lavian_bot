@@ -89,6 +89,30 @@ async def test_selects_model_by_purpose(
     assert (chat.model, memory.model) == ("fake/chat", "fake/memory")
 
 
+@pytest.mark.parametrize(("chat", "memory"), [(0.7, 0.0), (0.0, 1.5), (None, 0.2), (0.2, None)])
+async def test_temperature_by_purpose(
+    settings: Settings, completion: FakeCompletion, chat: float | None, memory: float | None
+) -> None:
+    gateway = LiteLLMGateway(
+        settings.model_copy(update={"llm_temperature": chat, "llm_memory_temperature": memory})
+    )
+
+    await gateway.complete(MESSAGES, purpose="chat")
+    await gateway.complete(MESSAGES, purpose="memory")
+
+    sent = [{k: v for k, v in call.items() if k == "temperature"} for call in completion.calls]
+    assert sent == [{} if value is None else {"temperature": value} for value in (chat, memory)]
+
+
+def test_ac18_litellm_message_logging_is_turned_off(settings: Settings) -> None:
+    assert (litellm.turn_off_message_logging, litellm.suppress_debug_info) == (False, False)
+
+    LiteLLMGateway(settings)
+
+    assert litellm.turn_off_message_logging is True
+    assert litellm.suppress_debug_info is True
+
+
 async def test_sends_messages_limits_and_credentials(
     settings: Settings, completion: FakeCompletion
 ) -> None:
@@ -109,7 +133,7 @@ async def test_sends_messages_limits_and_credentials(
     assert call["api_base"] == "https://llm.test/v1"
     assert call["api_key"] == API_KEY
     assert 0 < call["timeout"] <= settings.llm_timeout_seconds
-    assert not {"tools", "response_format"} & call.keys()
+    assert not {"tools", "response_format", "temperature"} & call.keys()
     assert (result.text, result.tool_calls) == ("hi there", ())
     assert (result.prompt_tokens, result.completion_tokens) == (12, 3)
 
@@ -378,6 +402,21 @@ class TestThroughLiteLLM:
         assert request.headers["authorization"] == f"Bearer {API_KEY}"
         assert json.loads(request.content)["response_format"] == {"type": "json_object"}
         assert MARK not in log_capture.text
+
+    @pytest.mark.parametrize("temperature", [None, 0.0])
+    async def test_temperature_in_request_body(
+        self, endpoint: respx.Route, real_gateway: LiteLLMGateway, temperature: float | None
+    ) -> None:
+        endpoint.respond(json=response().model_dump())
+        gateway = LiteLLMGateway(
+            real_gateway._settings.model_copy(update={"llm_temperature": temperature})
+        )
+
+        await gateway.complete(MESSAGES, purpose="chat")
+
+        body = json.loads(endpoint.calls.last.request.content)
+        assert ("temperature" in body) is (temperature is not None)
+        assert body.get("temperature") == temperature
 
     @pytest.mark.parametrize(
         ("status", "kind", "requests"),
