@@ -4,7 +4,7 @@ Single source of truth for what is planned, in progress and true. The tables bel
 frontmatter of every file in `spec/` by `node scripts/spec.mjs index` (run automatically after each spec edit).
 
 <!-- AUTO-INDEX:START -->
-_Generated 2026-12-18 — do not edit between the markers._
+_Generated 2026-12-19 — do not edit between the markers._
 
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
@@ -19,7 +19,7 @@ _Generated 2026-12-18 — do not edit between the markers._
 ### Tasks
 | ID | Title | Target | Size | Depends | Status |
 |---|---|---|---|---|---|
-| [TASK-001-01](tasks/TASK-001-01.md) | Scaffold dự án: pyproject, cấu trúc package, config, logging, docker compose, test harness | lavian-bot | M | — | `implemented` |
+| [TASK-001-01](tasks/TASK-001-01.md) | Scaffold dự án: pyproject, cấu trúc package, config, logging, docker compose, test harness | lavian-bot | M | — | `reviewed` |
 | [TASK-001-02](tasks/TASK-001-02.md) | Nền tảng DB: SQLAlchemy async, Alembic, migration schema REQ-001 | lavian-bot | S | TASK-001-01 | `in-progress` |
 | [TASK-001-03](tasks/TASK-001-03.md) | Cổng gọi LLM qua LiteLLM (timeout, lỗi, fake cho test) | lavian-bot | S | TASK-001-01 | `in-progress` |
 | [TASK-001-04](tasks/TASK-001-04.md) | Session store ngắn hạn trong Redis (TTL 30 phút, /new) | lavian-bot | S | TASK-001-01 | `in-progress` |
