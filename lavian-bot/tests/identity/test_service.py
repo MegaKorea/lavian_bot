@@ -1,10 +1,12 @@
 import asyncio
 import inspect
-from dataclasses import replace
+import json
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
@@ -45,6 +47,66 @@ def test_pending_account_from_telegram_cleans_display_name():
         (None, None),
     ]:
         assert PendingAccount.from_telegram(3, name, now) == PendingAccount(3, expected, now)
+
+
+CACHED_PROFILE = Principal(1, 22, full_name="An", department="Sales", status=Status.ACTIVE)
+
+
+@pytest.fixture
+def cached_reader(fake_redis, monkeypatch):
+    """Service whose database read is stubbed, so cache reads run without PostgreSQL."""
+    service = IdentityService(Mock(), fake_redis)
+    monkeypatch.setattr(service, "_read", AsyncMock(return_value=CACHED_PROFILE))
+    return service
+
+
+async def test_complete_cache_entry_is_used(cached_reader):
+    for _ in range(2):
+        assert await cached_reader.get_principal(22) == CACHED_PROFILE
+    cached_reader._read.assert_awaited_once_with(22)
+
+
+@pytest.mark.parametrize("field", [f.name for f in fields(Principal)])
+async def test_cache_entry_with_missing_key_is_a_miss(cached_reader, fake_redis, field):
+    await cached_reader.get_principal(22)
+    entry = json.loads(await fake_redis.get("idn:22"))
+    del entry[field]
+    await fake_redis.set("idn:22", json.dumps(entry), px=60_000)
+    cached_reader._read.reset_mock()
+
+    assert await cached_reader.get_principal(22) == CACHED_PROFILE
+    cached_reader._read.assert_awaited_once_with(22)
+    # The incomplete entry is replaced by a complete one.
+    assert json.loads(await fake_redis.get("idn:22")).keys() == {f.name for f in fields(Principal)}
+
+
+@pytest.mark.parametrize("raw", ["not json", "[]", "null", '{"employee_id":"1"}'])
+async def test_malformed_cache_entry_is_a_miss(cached_reader, fake_redis, raw):
+    await fake_redis.set("idn:22", raw, px=60_000)
+    assert await cached_reader.get_principal(22) == CACHED_PROFILE
+    cached_reader._read.assert_awaited_once_with(22)
+
+
+async def test_database_timeout_is_raised_once_and_not_logged_as_cache_error(
+    cached_reader, fake_redis, log_capture
+):
+    cached_reader._read.side_effect = TimeoutError("database")
+    with pytest.raises(TimeoutError, match="database"):
+        await cached_reader.get_principal(22)
+    cached_reader._read.assert_awaited_once_with(22)
+    assert "identity.cache_error" not in log_capture.text
+    assert not await fake_redis.exists("idn:22")
+
+
+@pytest.mark.parametrize("step", ["watch", "get", "execute"])
+@pytest.mark.parametrize("error", [RedisError, TimeoutError])
+async def test_cache_failure_at_any_step_returns_database_value(
+    cached_reader, monkeypatch, log_capture, step, error
+):
+    monkeypatch.setattr(Pipeline, step, AsyncMock(side_effect=error()))
+    assert await cached_reader.get_principal(22) == CACHED_PROFILE
+    cached_reader._read.assert_awaited_once_with(22)
+    assert "identity.cache_error" in log_capture.text
 
 
 @pytest.fixture
