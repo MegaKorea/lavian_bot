@@ -1,3 +1,5 @@
+"""Every fixed message in three languages (ADR-007). Vietnamese is the source text."""
+
 from lavian.i18n.types import Lang
 
 CATALOG: dict[str, dict[Lang, str]] = {
@@ -241,5 +243,154 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "Your account is awaiting approval. Send your ID {telegram_id} "
         "to an administrator.",
         Lang.ID: "Akun Anda menunggu persetujuan. Kirim ID Anda {telegram_id} kepada admin.",
+    },
+    "ai_busy": {
+        Lang.VI: "Xin lỗi, trợ lý đang bận, anh/chị thử lại sau ít phút.",
+        Lang.EN: "Sorry, the assistant is busy. Please try again in a few minutes.",
+        Lang.ID: "Maaf, asisten sedang sibuk. Silakan coba lagi beberapa menit lagi.",
+    },
+    "busy_previous": {
+        Lang.VI: "Mình đang trả lời tin trước của anh/chị. Anh/chị gửi lại tin này sau khi nhận "
+        "được câu trả lời nhé.",
+        Lang.EN: "I am still answering your previous message. Please send this one again after "
+        "you receive the answer.",
+        Lang.ID: "Saya masih menjawab pesan Anda sebelumnya. Silakan kirim ulang pesan ini "
+        "setelah Anda menerima jawabannya.",
+    },
+    "dont_remember_ack": {
+        Lang.VI: "(Mình sẽ không ghi nhớ thông tin này.)",
+        Lang.EN: "(I will not remember this information.)",
+        Lang.ID: "(Saya tidak akan mengingat informasi ini.)",
+    },
+    "dont_remember_retry": {
+        Lang.VI: "(Mình sẽ không ghi nhớ tin này, nhưng hiện chưa xoá được thông tin ở tin trước "
+        "nếu nó đã được ghi nhớ. Anh/chị vui lòng mở /memory sau ít phút để tự xoá mục "
+        "đó.)",
+        Lang.EN: "(I will not remember this message, but I could not delete the information from "
+        "the previous message if it was already saved. Please open /memory in a few "
+        "minutes to delete that item yourself.)",
+        Lang.ID: "(Saya tidak akan mengingat pesan ini, tetapi informasi dari pesan sebelumnya "
+        "belum dapat dihapus jika sudah tersimpan. Silakan buka /memory beberapa menit "
+        "lagi untuk menghapus sendiri item tersebut.)",
+    },
+    "memory_busy": {
+        Lang.VI: "Bộ nhớ đang được cập nhật nên chưa có gì bị xoá. Anh/chị vui lòng thử lại sau "
+        "ít phút.",
+        Lang.EN: "The memory is being updated, so nothing has been deleted yet. Please try again "
+        "in a few minutes.",
+        Lang.ID: "Memori sedang diperbarui, jadi belum ada yang dihapus. Silakan coba lagi "
+        "beberapa menit lagi.",
+    },
+    "guard.refusal": {
+        Lang.VI: "Xin lỗi, mình không thể hỗ trợ yêu cầu này. Anh/chị cần mình giúp việc gì khác "
+        "không?",
+        Lang.EN: "Sorry, I cannot help with this request. Is there anything else I can do for you?",
+        Lang.ID: "Maaf, saya tidak dapat membantu permintaan ini. Apakah ada hal lain yang bisa "
+        "saya bantu?",
+    },
+    "new.done": {
+        Lang.VI: "Đã bắt đầu cuộc trò chuyện mới.",
+        Lang.EN: "Started a new conversation.",
+        Lang.ID: "Percakapan baru telah dimulai.",
+    },
+    "cmd.new.desc": {
+        Lang.VI: "Bắt đầu cuộc trò chuyện mới",
+        Lang.EN: "Start a new conversation",
+        Lang.ID: "Mulai percakapan baru",
+    },
+    "cmd.memory.desc": {
+        Lang.VI: "Xem và xoá những điều đã ghi nhớ",
+        Lang.EN: "View and delete remembered items",
+        Lang.ID: "Lihat dan hapus hal yang diingat",
+    },
+    "cmd.forget.desc": {
+        Lang.VI: "Xoá toàn bộ ghi nhớ",
+        Lang.EN: "Delete all remembered items",
+        Lang.ID: "Hapus semua ingatan",
+    },
+    "cmd.lang.desc": {
+        Lang.VI: "Chọn ngôn ngữ hiển thị",
+        Lang.EN: "Choose the display language",
+        Lang.ID: "Pilih bahasa tampilan",
+    },
+    "lang.prompt": {
+        Lang.VI: "Chọn ngôn ngữ hiển thị:",
+        Lang.EN: "Choose the display language:",
+        Lang.ID: "Pilih bahasa tampilan:",
+    },
+    "lang.set": {
+        Lang.VI: "Đã chuyển sang tiếng Việt.",
+        Lang.EN: "Switched to English.",
+        Lang.ID: "Bahasa telah diubah ke Bahasa Indonesia.",
+    },
+    "memory.empty": {
+        Lang.VI: "Mình chưa ghi nhớ gì về anh/chị.",
+        Lang.EN: "I have not remembered anything about you yet.",
+        Lang.ID: "Saya belum mengingat apa pun tentang Anda.",
+    },
+    "memory.header": {
+        Lang.VI: "Những điều mình đang nhớ về anh/chị:",
+        Lang.EN: "What I remember about you:",
+        Lang.ID: "Hal-hal yang saya ingat tentang Anda:",
+    },
+    "memory.btn_delete": {
+        Lang.VI: "Xoá",
+        Lang.EN: "Delete",
+        Lang.ID: "Hapus",
+    },
+    "memory.btn_delete_all": {
+        Lang.VI: "Xoá tất cả",
+        Lang.EN: "Delete all",
+        Lang.ID: "Hapus semua",
+    },
+    "memory.btn_prev": {
+        Lang.VI: "◀ Trước",
+        Lang.EN: "◀ Previous",
+        Lang.ID: "◀ Sebelumnya",
+    },
+    "memory.btn_next": {
+        Lang.VI: "Sau ▶",
+        Lang.EN: "Next ▶",
+        Lang.ID: "Berikutnya ▶",
+    },
+    "memory.item_gone": {
+        Lang.VI: "Mục này không còn tồn tại.",
+        Lang.EN: "This item no longer exists.",
+        Lang.ID: "Item ini sudah tidak ada.",
+    },
+    "memory.deleted_session_reset": {
+        Lang.VI: "Đã xoá mục này và bắt đầu cuộc trò chuyện mới.",
+        Lang.EN: "Deleted this item and started a new conversation.",
+        Lang.ID: "Item ini telah dihapus dan percakapan baru telah dimulai.",
+    },
+    "forget.confirm": {
+        Lang.VI: "Xoá toàn bộ ghi nhớ về anh/chị?",
+        Lang.EN: "Delete everything I remember about you?",
+        Lang.ID: "Hapus semua ingatan tentang Anda?",
+    },
+    "forget.btn_yes": {
+        Lang.VI: "Có",
+        Lang.EN: "Yes",
+        Lang.ID: "Ya",
+    },
+    "forget.btn_no": {
+        Lang.VI: "Không",
+        Lang.EN: "No",
+        Lang.ID: "Tidak",
+    },
+    "forget.done": {
+        Lang.VI: "Đã xoá toàn bộ ghi nhớ.",
+        Lang.EN: "Deleted everything I remembered.",
+        Lang.ID: "Semua ingatan telah dihapus.",
+    },
+    "forget.cancelled": {
+        Lang.VI: "Đã huỷ, không xoá gì.",
+        Lang.EN: "Cancelled. Nothing was deleted.",
+        Lang.ID: "Dibatalkan. Tidak ada yang dihapus.",
+    },
+    "forget.expired": {
+        Lang.VI: "Yêu cầu đã hết hạn, không xoá gì.",
+        Lang.EN: "The request has expired. Nothing was deleted.",
+        Lang.ID: "Permintaan sudah kedaluwarsa. Tidak ada yang dihapus.",
     },
 }
