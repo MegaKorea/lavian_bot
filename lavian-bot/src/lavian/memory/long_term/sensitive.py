@@ -193,9 +193,11 @@ _REQUEST_WINDOW: Final = 60
 
 # "Do not save the file to the drive" is about files, not about the bot's memory.
 _NOT_FILE_STORAGE_ID = (
-    r"(?! (?:di|ke)(?: (?:dalam|dlm))? (?:(?:google|one) ?drive|gdrive|drive|dropbox|cloud"
+    r"(?! (?:(?:di|ke)(?: (?:dalam|dlm))?|dalam|dlm)"
+    r" (?:(?:google|one) ?drive|gdrive|drive|dropbox|cloud"
     r"|folder|direktori|server|laptop|komputer|pc|desktop|hp|ponsel|flash ?disk|hard ?disk"
-    r"|hdd|usb|gudang|kontak)\b)"
+    # Possessive suffixes are written joined to the noun: "di gudangnya".
+    r"|hdd|usb|gudang|kontak)(?:nya|ku|mu)?\b)"
 )
 _CLEAR_REQUEST: Final = re.compile(
     r"\b(?:(?<!\bhave )(?<!\bhas )(?<!\bhad )no need to remember|off the record"

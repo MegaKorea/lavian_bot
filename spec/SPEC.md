@@ -4,12 +4,12 @@ Single source of truth for what is planned, in progress and true. The tables bel
 frontmatter of every file in `spec/` by `node scripts/spec.mjs index` (run automatically after each spec edit).
 
 <!-- AUTO-INDEX:START -->
-_Generated 2026-12-19 — do not edit between the markers._
+_Generated 2026-12-21 — do not edit between the markers._
 
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 1/25 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 2/25 |
 
 ### Designs
 | ID | REQ | Status |
@@ -38,7 +38,7 @@ _Generated 2026-12-19 — do not edit between the markers._
 | [TASK-001-17](tasks/TASK-001-17.md) | Bộ LLM eval opt-in với model thật cho các AC phụ thuộc hành vi model | lavian-bot | M | TASK-001-08, TASK-001-11, TASK-001-21, TASK-001-25 | `pending` |
 | [TASK-001-18](tasks/TASK-001-18.md) | Bộ kiểm thử nghiệm thu end-to-end cho bộ nhớ dài hạn (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-12, TASK-001-15 | `pending` |
 | [TASK-001-19](tasks/TASK-001-19.md) | Celery worker: app, task trích xuất/purge, event loop bền mỗi process | lavian-bot | M | TASK-001-08 | `pending` |
-| [TASK-001-20](tasks/TASK-001-20.md) | Bộ lọc văn bản đa ngôn ngữ: chuẩn hoá, dữ liệu nhạy cảm, 'đừng nhớ', dấu hiệu prompt injection | lavian-bot | M | TASK-001-01 | `reviewed` |
+| [TASK-001-20](tasks/TASK-001-20.md) | Bộ lọc văn bản đa ngôn ngữ: chuẩn hoá, dữ liệu nhạy cảm, 'đừng nhớ', dấu hiệu prompt injection | lavian-bot | M | TASK-001-01 | `done` |
 | [TASK-001-21](tasks/TASK-001-21.md) | i18n: catalog văn bản cố định vi/en/id, ngôn ngữ hiển thị, đoán ngôn ngữ và yêu cầu đổi ngôn ngữ | lavian-bot | M | TASK-001-01, TASK-001-20 | `pending` |
 | [TASK-001-22](tasks/TASK-001-22.md) | Lệnh /lang chọn ngôn ngữ hiển thị (inline keyboard, lưu bền) | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
 | [TASK-001-23](tasks/TASK-001-23.md) | Bộ LLM eval đa ngôn ngữ: viết tắt/khẩu ngữ (≥30) và prompt injection (≥45) | lavian-bot | M | TASK-001-08, TASK-001-09, TASK-001-11, TASK-001-17, TASK-001-20, TASK-001-21, TASK-001-25 | `pending` |
