@@ -198,7 +198,7 @@ memory_items
   category          enum memory_category('work','preference','project','other') NOT NULL
   source_session_id uuid NOT NULL          -- nguồn = lượt MỚI NHẤT đã góp nội dung (add gắn, update gắn lại — xem apply_ops)
   source_turn       int NOT NULL
-  source_at         timestamptz NOT NULL   -- thời điểm của lượt nguồn; update từ lượt cũ hơn (retry lệch thứ tự) không kéo nguồn lùi
+  source_at         timestamptz NOT NULL   -- thời điểm của lượt nguồn; update từ lượt cũ hơn (retry lệch thứ tự) bị bỏ
   created_at, updated_at timestamptz NOT NULL
   INDEX (employee_id, updated_at DESC)
 ```
@@ -337,7 +337,7 @@ class MemoryService:
         # add/update thiếu hoặc rỗng một bản ngôn ngữ → bỏ op; bất kỳ bản nào contains_sensitive | is_instruction_like |
         # claims_privileged_role → bỏ cả op. ApplyResult(added, updated, deleted, dropped_sensitive, dropped_instruction)
         # add: gắn source; update: đổi nội dung VÀ gắn lại source_session_id/source_turn/source_at = source
-        #      (trừ khi source.at < source_at hiện có — retry lệch thứ tự); update/delete tới id không còn/không thuộc owner → bỏ
+        #      (source.at < source_at hiện có — retry lệch thứ tự → bỏ cả op, áp dụng cho cả op delete); update/delete tới id không còn/không thuộc owner → bỏ
 # SourceRef(session_id: UUID, turn: int, at: datetime)   # at = thời điểm của lượt (lấy từ snapshot)
     async def purge_blocked(self, older_than: timedelta) -> int    # WHERE status='blocked' AND blocked_at < now() - older_than
 class ExtractionSnapshotStore:   # mọi lệnh ghi theo bất biến MULTI/EXEC của bảng Redis (xt: + xtidx:)
@@ -503,7 +503,7 @@ QUEUED → LOAD_SNAPSHOT ─không có (đã xoá/hết hạn)→ SKIPPED (log m
   (toàn bộ chạy trong asyncio.wait_for 45s; hết hạn → huỷ trên loop, nhả khoá → RETRY)
 ```
 **Quy tắc nguồn**: `apply_ops` gắn nguồn khi `add` và **gắn lại** nguồn khi `update` (nguồn luôn là lượt mới nhất đã góp nội
-dung vào mục). Phía handler, "đừng nhớ" ở lượt k (tuần tự với các tin khác của người đó nhờ `UserLock`, và **trước** khi gọi agent):
+dung vào mục; op `update`/`delete` từ lượt cũ hơn nguồn hiện có bị bỏ). Phía handler, "đừng nhớ" ở lượt k (tuần tự với các tin khác của người đó nhờ `UserLock`, và **trước** khi gọi agent):
 1. `SessionStore.remove_turn(k−1)` — xoá tin người dùng và câu trả lời của lượt k−1 khỏi `sess:` (A4). Câu trả lời lượt k và
    các lượt sau không còn thấy thông tin đó trong lịch sử nên không lặp lại được, và vì thế không snapshot nào sau này chứa lại
    nó. Bước này chạy **kể cả khi** không lấy được memlock (chỉ đụng tới phiên ngắn hạn). Chính tin lượt k vẫn ở phiên (cần cho
@@ -865,3 +865,5 @@ Tests: spec lint 1 error (expected TASK-001-01 one); `gate review DESIGN-001` PA
 - 2026-12-18 — sửa câu chữ `not_approved` bản vi "bạn" → "anh/chị" theo Q10 (không đổi phạm vi, AC hay giao diện)
 - 2026-12-18 — thêm kiểu `PendingAccount` vào giao diện nội bộ; `list_pending` và hook `on_pending_registered` dùng kiểu này thay `Principal` để `/pending` hiển thị được tên và thời điểm như §Lệnh Telegram đã nêu
 - 2026-12-18 — người dùng duyệt thêm lệnh `/setname` (REQ-001 AC-29): `IdentityService.set_full_name`, khoá catalog `/setname` và `welcome.no_name`
+- 2026-12-21 — người dùng chốt: `update` từ lượt cũ hơn nguồn hiện có bị bỏ cả op (trước đó chỉ giữ nguồn, nội dung cũ vẫn ghi đè nội dung mới)
+- 2026-12-21 — người dùng chốt: op `delete` từ lượt cũ hơn nguồn hiện có cũng bị bỏ; lệnh xoá do người dùng gọi không bị giới hạn

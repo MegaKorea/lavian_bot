@@ -72,7 +72,7 @@ def build_container(
         rate_limiter=RateLimiter(redis, settings),
         anon_throttle=AnonThrottle(redis, settings),
         user_lock=UserLock(redis, settings),
-        memory=MemoryService(factory),
+        memory=MemoryService(factory, settings),
         snapshots=ExtractionSnapshotStore(redis, settings),
         memory_lock=MemoryWriteLock(redis, settings),
         pending_forget=PendingForgetStore(redis),
