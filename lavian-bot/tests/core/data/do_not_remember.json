@@ -300,5 +300,19 @@
   {"fn": "is_do_not_remember", "lang": "id", "text": "nomor ini jangan disimpan di kontak", "expected": false, "note": "storage-2"},
   {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan, ini soal gudang", "expected": true, "note": "storage-2"},
   {"fn": "is_do_not_remember", "lang": "id", "text": "jangan diingat di gudang", "expected": true, "note": "storage-2"},
-  {"fn": "is_do_not_remember", "lang": "id", "text": "jgn disimpan ya, kontak ini rahasia", "expected": true, "note": "storage-2"}
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jgn disimpan ya, kontak ini rahasia", "expected": true, "note": "storage-2"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "barang ini jangan disimpan di gudangnya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "nomor ini jangan disimpan di kontaknya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jgn disimpen di servernya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di google drivenya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di laptopku", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di hpmu", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di hp-nya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan dalam gudang", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jgn disimpan dlm folder itu", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di dalam gudangnya", "expected": false, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan dalam memori", "expected": true, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan dalam ingatanmu", "expected": true, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan di memorimu", "expected": true, "note": "storage-3"},
+  {"fn": "is_do_not_remember", "lang": "id", "text": "jangan disimpan, gudangnya rahasia", "expected": true, "note": "storage-3"}
 ]
