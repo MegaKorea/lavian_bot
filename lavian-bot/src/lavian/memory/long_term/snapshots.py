@@ -5,23 +5,33 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+import structlog
+from pydantic import BaseModel, ConfigDict, Field
 from redis.asyncio import Redis
-from redis.exceptions import WatchError
+from redis.exceptions import LockNotOwnedError, WatchError
 
 from lavian.core import clock
 from lavian.core.config import Settings
 
+log = structlog.get_logger()
+
 
 class Snapshot(BaseModel):
-    model_config = ConfigDict(frozen=True)
-    user_text: str
-    assistant_text: str
+    """What was said in one turn. Kept out of `repr` and errors, which may end up in a log."""
+
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
+    user_text: str = Field(repr=False)
+    assistant_text: str = Field(repr=False)
     at: datetime
 
 
 def _text(value: bytes | str) -> str:
     return value.decode() if isinstance(value, bytes) else value
+
+
+def _encodable(text: str) -> str:
+    """Replace lone surrogates, which cannot be encoded as UTF-8."""
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _key(employee_id: int, session_id: UUID, turn: int) -> str:
@@ -39,7 +49,11 @@ class ExtractionSnapshotStore:
     async def put(
         self, employee_id: int, session_id: UUID, turn: int, user_text: str, assistant_text: str
     ) -> None:
-        data = Snapshot(user_text=user_text, assistant_text=assistant_text, at=clock.now())
+        data = Snapshot(
+            user_text=_encodable(user_text),
+            assistant_text=_encodable(assistant_text),
+            at=clock.now(),
+        )
         key = _key(employee_id, session_id, turn)
         index = f"xtidx:{employee_id}"
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -111,6 +125,11 @@ class MemoryLockTimeout(TimeoutError):  # noqa: N818 (DESIGN-001)
 
 
 class MemoryWriteLock:
+    """Excludes other writers of one employee's memories while the block runs.
+
+    The lock is not renewed: a block running longer than `TTL_SECONDS` loses it.
+    """
+
     TTL_SECONDS = 30
 
     def __init__(self, redis: Redis, settings: Settings):
@@ -130,4 +149,9 @@ class MemoryWriteLock:
         try:
             yield
         finally:
-            await lock.release()
+            try:
+                await lock.release()
+            except LockNotOwnedError:
+                # Expired, and perhaps taken by somebody else. The block has already run, so
+                # its own result or error must reach the caller.
+                log.warning("memory.lock.expired", employee_id=employee_id)

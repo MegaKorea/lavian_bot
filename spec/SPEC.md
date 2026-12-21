@@ -26,7 +26,7 @@ _Generated 2026-12-21 — do not edit between the markers._
 | [TASK-001-05](tasks/TASK-001-05.md) | Redis guards: rate limit, chống trùng update, khoá theo người dùng, throttle người lạ | lavian-bot | S | TASK-001-01 | `reviewed` |
 | [TASK-001-06](tasks/TASK-001-06.md) | Identity & permission service (Principal, duyệt/khoá/vai trò, cache) | lavian-bot | M | TASK-001-02 | `done` |
 | [TASK-001-07](tasks/TASK-001-07.md) | Bộ nhớ dài hạn: repository theo chủ sở hữu và bộ lọc dữ liệu nhạy cảm | lavian-bot | M | TASK-001-02, TASK-001-20 | `done` |
-| [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `pending` |
+| [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `reviewed` |
 | [TASK-001-09](tasks/TASK-001-09.md) | Agent: system prompt, context builder, output guard | lavian-bot | M | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-20, TASK-001-21 | `pending` |
 | [TASK-001-10](tasks/TASK-001-10.md) | Telegram adapter lõi: container, Application, chuỗi gate, văn bản cố định | lavian-bot | M | TASK-001-04, TASK-001-05, TASK-001-06, TASK-001-07, TASK-001-08, TASK-001-21 | `pending` |
 | [TASK-001-11](tasks/TASK-001-11.md) | Chat handler: chỉ báo đang soạn, gọi agent, xử lý lỗi/timeout, enqueue trích xuất | lavian-bot | M | TASK-001-09, TASK-001-10, TASK-001-19, TASK-001-20, TASK-001-21, TASK-001-24, TASK-001-25 | `pending` |
@@ -51,6 +51,7 @@ _Generated 2026-12-21 — do not edit between the markers._
 | [TEST-001-01](test-plans/TEST-001-01.md) | TASK-001-01 | `ready` |
 | [TEST-001-06](test-plans/TEST-001-06.md) | TASK-001-06 | `ready` |
 | [TEST-001-07](test-plans/TEST-001-07.md) | TASK-001-07 | `ready` |
+| [TEST-001-08](test-plans/TEST-001-08.md) | TASK-001-08 | `ready` |
 | [TEST-001-20](test-plans/TEST-001-20.md) | TASK-001-20 | `ready` |
 | [TEST-001-21](test-plans/TEST-001-21.md) | TASK-001-21 | `ready` |
 
