@@ -123,6 +123,14 @@ def running_worker(log: Path) -> Iterator[subprocess.Popen[bytes]]:
                 process.wait()
 
 
+def extraction_events(log: Path) -> list[str]:
+    """Return how each attempt ended; the lines that are not JSON are Celery's banner."""
+    # The worker may be writing the last line right now.
+    *lines, _ = log.read_text(encoding="utf-8", errors="replace").split("\n")
+    events = [json.loads(line).get("event", "") for line in lines if line.startswith("{")]
+    return [event for event in events if event.startswith("memory.extract")]
+
+
 def test_worker_command_handles_two_tasks_in_a_row(
     alembic_config, empty_database, fake_env, monkeypatch, tmp_path, model_url
 ):
@@ -163,11 +171,11 @@ def test_worker_command_handles_two_tasks_in_a_row(
                 await snapshots.put(owner, session_id, turn, "user", "assistant")
                 await queue.enqueue(owner, session_id, turn)
             deadline = time.monotonic() + TASKS_TIMEOUT_SECONDS
-            while (items := await count_items()) < 2 and process.poll() is None:
+            while len(extraction_events(log)) < 2 and process.poll() is None:
                 if time.monotonic() > deadline:
                     break
                 await asyncio.sleep(0.2)
-            return items
+            return await count_items()
         finally:
             await snapshots.delete_all(owner)
             publisher.close()
@@ -177,7 +185,8 @@ def test_worker_command_handles_two_tasks_in_a_row(
     with running_worker(log) as process:
         items = asyncio.run(scenario(process))
     output = log.read_text(encoding="utf-8", errors="replace")
+    # A failed attempt is logged under another name, even if its retry succeeds.
+    assert extraction_events(log) == ["memory.extract"] * 2, output
     assert items == 2, output
-    assert "different loop" not in output
     if sys.platform != "win32":  # where `terminate` kills the process
         assert process.returncode == 0, output

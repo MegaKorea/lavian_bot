@@ -106,7 +106,9 @@ jobs:
           container=$(docker compose ps -q redis)
           docker compose exec -T redis redis-cli SHUTDOWN || true
           docker wait "$container"
-          test -z "$(docker run --rm --volumes-from "$container" redis:7 find /data -type f)"
+          # Assigned first: inside `test`, a failing `docker run` would look like "no files".
+          files=$(docker run --rm --volumes-from "$container" redis:7 find /data -type f)
+          test -z "$files"
       - name: Stop the stack
         if: always()
         run: docker compose down -v
