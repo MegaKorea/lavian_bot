@@ -6,33 +6,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 from telegram import Update
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import CallbackQueryHandler, TypeHandler
 
 from lavian.bot import app as app_module
-from lavian.bot.commands import add_command
+from lavian.bot.commands import CommandRegistry, add_command
 from lavian.bot.handlers.admin import COMMANDS
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.service import IdentityService
-from lavian.identity.types import EmployeeStatus, Principal, Role
+from lavian.identity.types import Principal, Role
 from lavian.llm.fake import FakeLLMGateway
-from tests.bot.fakes import TelegramHarness, make_user
-
-USER = make_user()
-ACTIVE = Principal(7, USER.id, full_name="An", status=EmployeeStatus.ACTIVE)
-BLOCKED = replace(ACTIVE, status=EmployeeStatus.BLOCKED)
-PENDING = replace(ACTIVE, status=EmployeeStatus.PENDING)
-
-
-@pytest.fixture
-async def adapter(settings, fake_redis):
-    identity = AsyncMock(spec=IdentityService)
-    identity.get_principal.return_value = ACTIVE
-    identity.register_pending.return_value = PENDING, False
-    harness = TelegramHarness(settings, fake_redis, identity)
-    async with harness.app:
-        yield harness
-    await harness.container.close()
+from tests.bot.fakes import ACTIVE, BLOCKED, PENDING, USER, TelegramHarness, make_user
 
 
 def unknown(adapter):
@@ -98,6 +83,23 @@ async def test_command_registry_knows_all_roles(adapter):
     assert len(registry.visible_for(replace(ACTIVE, role=Role.ADMIN))) == len(COMMANDS) + 2
 
 
+@pytest.mark.parametrize(
+    ("role", "visible"),
+    [
+        (Role.EMPLOYEE, {"all", "employee"}),
+        (Role.MANAGER, {"all", "employee", "manager"}),
+        (Role.DIRECTOR, {"all", "employee", "manager", "director"}),
+        (Role.ADMIN, {"all", "employee", "manager", "director", "admin"}),
+    ],
+)
+def test_command_registry_min_role_includes_higher_roles(role, visible):
+    registry = CommandRegistry()
+    registry.add("all", "cmd.help.desc")
+    for minimum in Role:
+        registry.add(minimum.value, "cmd.help.desc", minimum)
+    assert {c.name for c in registry.visible_for(replace(ACTIVE, role=role))} == visible
+
+
 async def test_command_registry_descriptions_are_catalog_keys(adapter):
     for info in adapter.container.registry.commands.values():
         assert info.description_key == f"cmd.{info.name}.desc"
@@ -120,11 +122,16 @@ async def test_ac1_fixed_reply_every_time_when_a6_off(adapter, settings):
     assert len(adapter.bot.texts) == 2
 
 
-async def test_ac3_blocked_user_gets_blocked_message(adapter):
+@pytest.mark.parametrize(("throttle_seconds", "replies"), [(60, 1), (0, 2)])
+async def test_ac3_blocked_user_gets_blocked_message(adapter, settings, throttle_seconds, replies):
+    settings.fixed_reply_throttle_seconds = throttle_seconds
     adapter.identity.get_principal.return_value = BLOCKED
+    downstream = AsyncMock()
+    adapter.app.add_handler(TypeHandler(Update, downstream), group=2)
     await adapter.dispatch(USER, "A")
     await adapter.dispatch(USER, "B")
-    assert adapter.bot.texts == [t("blocked", Lang.VI)]
+    assert adapter.bot.texts == [t("blocked", Lang.VI)] * replies
+    downstream.assert_not_called()
 
 
 async def test_ac3_blocked_user_start_gets_blocked_message(adapter, fake_redis):
@@ -137,8 +144,11 @@ async def test_ac3_blocked_user_start_gets_blocked_message(adapter, fake_redis):
 
 @pytest.mark.parametrize("kind", ["sticker", "photo", "document", "voice"])
 async def test_ac9_sticker_photo_document_voice_rejected(adapter, kind):
+    downstream = AsyncMock()
+    adapter.app.add_handler(TypeHandler(Update, downstream), group=2)
     await adapter.dispatch(USER, "caption", kind=kind)
     assert adapter.bot.texts == [t("unsupported", Lang.VI)]
+    downstream.assert_not_called()
 
 
 async def test_ac9_too_long_text_rejected(adapter, settings):
@@ -185,6 +195,18 @@ async def test_ac16_minute_limit_reply_has_reset_time(
     frozen_clock.advance(timedelta(minutes=1))
     await adapter.dispatch(USER, "hello")
     assert len(adapter.bot.texts) == expected
+
+
+async def test_minute_limit_comes_before_message_checks(adapter, settings, frozen_clock):
+    settings.rate_limit_per_minute = 1
+    settings.rate_limit_notify_once = True
+    for _ in range(3):
+        await adapter.dispatch(USER, kind="sticker")
+    reset_at = frozen_clock.current + timedelta(minutes=1)
+    assert adapter.bot.texts == [
+        t("unsupported", Lang.VI),
+        t("rate_limited", Lang.VI, limit=1, window="phút", reset_at=reset_at),
+    ]
 
 
 async def test_group_chat_ignored(adapter, fake_redis):
@@ -264,7 +286,11 @@ async def test_ac20_blocked_and_rate_limited_messages_localized(adapter, setting
 async def test_ac20_preferred_language_beats_telegram_code(adapter):
     adapter.identity.get_principal.return_value = replace(ACTIVE, preferred_language=Lang.ID)
     await adapter.dispatch(make_user(code="en"), "/start")
-    assert adapter.bot.texts == [t("welcome", Lang.ID, full_name="An")]
+    await adapter.dispatch(make_user(code="en"), kind="sticker")
+    assert adapter.bot.texts == [
+        t("welcome", Lang.ID, full_name="An"),
+        t("unsupported", Lang.ID),
+    ]
 
 
 async def test_ac20_unsupported_and_too_long_localized(adapter, settings):
@@ -286,6 +312,13 @@ async def test_language_code_change_persisted_once(adapter):
         adapter.identity.get_principal.return_value = actor
         await adapter.dispatch(user, "hi")
     adapter.identity.update_telegram_language.assert_awaited_once_with(USER.id, "en-US")
+
+
+async def test_long_language_code_compared_as_stored(adapter):
+    code = "en-Latn-US-x-longtag"
+    adapter.identity.get_principal.return_value = replace(ACTIVE, telegram_language_code=code[:16])
+    await adapter.dispatch(make_user(code=code), "hi")
+    adapter.identity.update_telegram_language.assert_not_called()
 
 
 async def test_language_write_failure_does_not_stop_command(adapter, log_capture):
@@ -322,8 +355,76 @@ async def test_gate_failure_never_dispatches_commands(adapter, log_capture):
     adapter.container.deduper.first_time = AsyncMock(side_effect=RuntimeError("SecretMarker"))
     await adapter.dispatch(USER, "/start")
     adapter.identity.get_principal.assert_not_called()
+    assert adapter.bot.texts == [t("ai_busy", Lang.VI)]
+    assert "handler.error" in log_capture.text and "SecretMarker" not in log_capture.text
+
+
+async def test_handler_error_apologizes_in_display_language(adapter, log_capture):
+    adapter.identity.get_principal.return_value = replace(ACTIVE, preferred_language=Lang.ID)
+    failing = AsyncMock(side_effect=RuntimeError("SecretMarker"))
+    later = AsyncMock()
+    adapter.app.add_handler(TypeHandler(Update, failing), group=2)
+    adapter.app.add_handler(TypeHandler(Update, later), group=3)
+    await adapter.dispatch(make_user(code="en"), "hello")
+    assert adapter.bot.texts == [t("ai_busy", Lang.ID)]
+    later.assert_not_called()
+    record = next(r for r in log_capture.records if r["event"] == "handler.error")
+    assert record["error_type"] == "RuntimeError"
+    assert (record["employee_id"], record["telegram_user_id"]) == (7, USER.id)
+    assert "SecretMarker" not in log_capture.text
+
+
+async def test_error_before_identification_ignores_previous_update(adapter):
+    adapter.identity.get_principal.return_value = replace(ACTIVE, preferred_language=Lang.ID)
+    await adapter.dispatch(USER, kind="sticker")
+    adapter.identity.get_principal.side_effect = RuntimeError
+    await adapter.dispatch(make_user(33, "en"), "hello")
+    assert adapter.bot.texts == [t("unsupported", Lang.ID), t("ai_busy", Lang.EN)]
+
+
+async def test_telegram_error_gets_no_second_message(adapter):
+    adapter.identity.get_principal.return_value = BLOCKED
+    adapter.bot.answers.side_effect = BadRequest("query is too old")
+    await adapter.dispatch(USER, kind="callback")
     assert not adapter.bot.texts
-    assert "bot.update_failed" in log_capture.text and "SecretMarker" not in log_capture.text
+
+
+async def test_failed_apology_is_logged(adapter, log_capture):
+    adapter.app.add_handler(TypeHandler(Update, AsyncMock(side_effect=RuntimeError)), group=2)
+    adapter.bot.messages.side_effect = NetworkError("SecretMarker")
+    await adapter.dispatch(USER, "hello")
+    adapter.bot.messages.assert_awaited_once()
+    assert "handler.error_reply_failed" in log_capture.text
+    assert "SecretMarker" not in log_capture.text
+
+
+async def test_every_update_logs_the_agreed_fields(adapter, log_capture):
+    adapter.identity.get_principal.return_value = replace(ACTIVE, telegram_language_code="id")
+    await adapter.dispatch(USER, "SensitiveMarker")
+    await adapter.dispatch(make_user(code="en"), kind="sticker")
+    await adapter.dispatch(USER, kind="callback")
+    common = {"telegram_user_id": USER.id, "employee_id": 7}
+    expected = [
+        ("update.received", "accepted", "message", "id", "stored"),
+        ("update.rejected", "unsupported", "message", "en", "telegram"),
+        ("update.received", "accepted", "callback", "id", "stored"),
+    ]
+    records = [r for r in log_capture.records if r["event"].startswith("update.")]
+    assert len(records) == len(expected)
+    for record, (event, reason, kind, lang, source) in zip(records, expected, strict=True):
+        assert (
+            record.items()
+            >= {
+                **common,
+                "event": event,
+                "reason": reason,
+                "update_type": kind,
+                "lang": lang,
+                "lang_source": source,
+            }.items()
+        )
+        assert "dropped_fields" not in record
+    assert "SensitiveMarker" not in log_capture.text
 
 
 async def test_bot_suffix_and_fallback_have_one_reply(adapter):

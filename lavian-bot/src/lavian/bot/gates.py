@@ -6,6 +6,7 @@ from typing import NoReturn
 import structlog
 from telegram import MessageEntity, Update
 from telegram.constants import ChatType
+from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, ContextTypes
 
 from lavian.bot.container import Container
@@ -50,8 +51,12 @@ class Gates:
             update_type="callback" if callback else "message",
         )
 
-        def reject(reason: str) -> NoReturn:
+        def log_rejection(reason: str) -> None:
+            """Call this before replying to a rejected update, because the reply may fail."""
             log.info("update.rejected", reason=reason, **fields)
+
+        def reject(reason: str) -> NoReturn:
+            log_rejection(reason)
             raise ApplicationHandlerStop
 
         if (
@@ -81,8 +86,9 @@ class Gates:
 
         if actor.status != EmployeeStatus.ACTIVE or actor.employee_id is None:
             if callback:
+                log_rejection("inactive_callback")
                 await callback.answer()
-                reject("inactive_callback")
+                raise ApplicationHandlerStop
             if (
                 actor.status in (None, EmployeeStatus.PENDING)
                 and command_name(update, context) == "start"
@@ -91,6 +97,7 @@ class Gates:
                     reject("start_rate_limited")
             else:
                 blocked = actor.status == EmployeeStatus.BLOCKED
+                log_rejection("blocked" if blocked else "not_approved")
                 if await self.services.anon_throttle.allow(user.id):
                     await reply_fixed(
                         update,
@@ -98,18 +105,20 @@ class Gates:
                         MSG_BLOCKED if blocked else MSG_NOT_APPROVED,
                         telegram_id=user.id,
                     )
-                reject("blocked" if blocked else "not_approved")
+                raise ApplicationHandlerStop
         else:
-            await self._active(update, context, actor, lang, reject)
+            await self._active(update, context, actor, lang, log_rejection)
 
         if update.message:
             if update.message.text is None:
+                log_rejection("unsupported")
                 await reply_fixed(update, context, MSG_UNSUPPORTED)
-                reject("unsupported")
+                raise ApplicationHandlerStop
             limit = self.services.settings.max_message_chars
             if len(update.message.text) > limit:
+                log_rejection("too_long")
                 await reply_fixed(update, context, MSG_TOO_LONG, max=limit)
-                reject("too_long")
+                raise ApplicationHandlerStop
         log.info("update.received", reason="accepted", **fields)
 
     async def _active(
@@ -118,16 +127,22 @@ class Gates:
         context: ContextTypes.DEFAULT_TYPE,
         actor: Principal,
         lang: Lang,
-        reject: Callable[[str], NoReturn],
+        log_rejection: Callable[[str], None],
     ) -> None:
         callback = update.callback_query
         user = update.effective_user
         if actor.employee_id is None or user is None:
-            reject("missing_identity")
+            log_rejection("missing_identity")
+            raise ApplicationHandlerStop
         decision = await self.services.rate_limiter.hit(actor.employee_id, "minute")
         if not decision.allowed:
+            log_rejection("rate_limited")
             if callback:
-                await callback.answer()
+                try:
+                    await callback.answer()
+                except TelegramError as exc:
+                    # The quota notice below is due only once per window, so still send it.
+                    log.warning("bot.callback_answer_failed", error_type=type(exc).__name__)
             if decision.should_notify:
                 await reply_fixed(
                     update,
@@ -137,7 +152,7 @@ class Gates:
                     window=t("rate_window.minute", lang),
                     reset_at=decision.reset_at,
                 )
-            reject("rate_limited")
+            raise ApplicationHandlerStop
         code = language_code_or_none(user.language_code)
         if code and code != actor.telegram_language_code:
             try:
