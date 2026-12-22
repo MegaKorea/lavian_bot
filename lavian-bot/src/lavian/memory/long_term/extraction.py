@@ -4,6 +4,7 @@ The model's answer is untrusted: its shape is checked here, its content by
 `MemoryService.apply_ops`. Neither the conversation nor the answer is ever logged.
 """
 
+import asyncio
 from collections.abc import Sequence
 from typing import Annotated, Final, Literal
 from uuid import UUID
@@ -40,6 +41,10 @@ ExtractOutcome = Literal["done", "expired", "cancelled", "invalid"]
 MAX_OPS: Final = 5
 # Usually enough for all items of an employee in one query; more are fetched if there are any.
 ITEMS_PAGE_SIZE: Final = 50
+# How long the block that holds the lock may run. A write after the lock has expired could bring
+# back what the user was told is forgotten. The rest of the lock's life is for a late reply to
+# the request for the lock (at most 5 s in the worker) and for rolling back.
+WRITE_TIMEOUT_SECONDS: Final = MemoryWriteLock.TTL_SECONDS - 10
 
 # Static on purpose: nothing written by a user may appear in a system message.
 SYSTEM_PROMPT: Final = f"""\
@@ -186,9 +191,9 @@ _OP: Final[TypeAdapter[_Add | _Update | _Delete]] = TypeAdapter(
 class MemoryExtractor:
     """Extracts the snapshot of a turn into the employee's memory.
 
-    An extraction that raised can be run again: the snapshot is still there. If the process
-    dies between storing the items and deleting the snapshot, a new run may add a fact twice;
-    only the model, which then sees the first copy among the existing items, can avoid it.
+    An extraction that raised can be run again: the snapshot is still there. If it is
+    interrupted between storing the items and deleting the snapshot, a new run may add a fact
+    twice; only the model, which then sees the first copy among the existing items, can avoid it.
     """
 
     def __init__(
@@ -207,7 +212,10 @@ class MemoryExtractor:
         """Extract one turn.
 
         `LLMUnavailable`, `MemoryLockTimeout` and infrastructure errors are left to the caller,
-        which may retry. An unusable answer is not retried; its snapshot is left to expire.
+        which may retry. So is `TimeoutError`, raised when writing took too long: the
+        transaction has then been rolled back, unless its COMMIT had already been sent, in
+        which case the database may still complete it.
+        An unusable answer is not retried; its snapshot is left to expire.
         """
         snapshot = await self._snapshots.get(employee_id, session_id, turn)
         if snapshot is None:
@@ -220,7 +228,8 @@ class MemoryExtractor:
 
         # Only this part is locked: the model may take longer than the lock lives. A snapshot
         # deleted since it was read means that the user asked to forget it.
-        async with self._lock(employee_id):
+        # The timeout is inside the lock, so that rolling back comes before releasing it.
+        async with self._lock(employee_id), asyncio.timeout(WRITE_TIMEOUT_SECONDS):
             if await self._snapshots.get(employee_id, session_id, turn) is None:
                 log.info("memory.extract.cancelled", employee_id=employee_id)
                 return "cancelled"
