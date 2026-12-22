@@ -12,14 +12,18 @@
 | G3 | Tính hạn mức theo phút cho tài khoản hoạt động, kể cả callback. Khi vượt, thông báo giờ đặt lại theo cấu hình. Chỉ cập nhật mã ngôn ngữ Telegram sau khi qua hạn mức. |
 | G4 | Kiểm tra tin văn bản theo giới hạn mặc định 4.000 ký tự. Tin có chú thích kèm ảnh vẫn là tin đa phương tiện. Callback bỏ qua bước này. |
 
+## Khi có lỗi
+
+Lỗi ngoài dự kiến được log bằng `handler.error` (chỉ kiểu lỗi), trả lời `ai_busy` trong chat riêng và luôn dừng chuỗi handler. Lỗi do Telegram trả về chỉ được log. Khi Redis hoặc PostgreSQL hỏng, câu trả lời này chưa bị giới hạn tần suất, [chờ quyết định](../../journal/2026/12/22/02-telegram-core-10.md).
+
 ## Thêm handler
 
 Trong [thư mục handlers](../../../lavian-bot/src/lavian/bot/handlers/), tạo module có `ORDER` và `register(application, container)`. Đăng ký lệnh qua `add_command` và đặt mô tả trong catalog. Handler dùng `context.user_data["principal"]` và `context.user_data["lang"]` riêng cho update đang xử lý. Trạng thái cần giữ qua nhiều lượt phải nằm trong dịch vụ lưu trữ.
 
 ## Phạm vi còn lại
 
-Container có dịch vụ đọc và xóa bộ nhớ theo chủ sở hữu, snapshot Redis, khóa ghi và danh sách chờ xóa. Ghi ký ức qua bộ lọc, trích xuất AI và xử lý yêu cầu quên lượt trước vẫn thuộc TASK-001-07, 08, 20 và 24. Giới hạn theo ngày khi gọi AI thuộc TASK-001-11. Chưa có webhook hoặc hội thoại AI trong task này.
+Container có dịch vụ đọc và xóa bộ nhớ theo chủ sở hữu, snapshot Redis, khóa ghi và danh sách chờ xóa. Ghi ký ức qua bộ lọc và lõi trích xuất đã có (TASK-001-07, 08, 20) nhưng chưa nối vào hội thoại. Xử lý yêu cầu quên lượt trước thuộc TASK-001-24. Giới hạn theo ngày khi gọi AI thuộc TASK-001-11. Chưa có webhook hoặc hội thoại AI trong task này.
 
 ## Bằng chứng
 
-[Kết quả kiểm tra ngày 19/12/2026](../../journal/2026/12/19/02-task-10.md). CI đạt 430 test với PostgreSQL 16. Chưa thử bot dev và Redis thật.
+[Kết quả kiểm tra ngày 19/12/2026](../../journal/2026/12/19/02-task-10.md). CI khi đó đạt 430 test với PostgreSQL 16. [Bổ sung và review ngày 22/12/2026](../../journal/2026/12/22/02-telegram-core-10.md) đạt tại máy, chưa chạy CI. Chưa thử bot dev và Redis thật.
