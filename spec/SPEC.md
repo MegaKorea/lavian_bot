@@ -9,7 +9,7 @@ _Generated 2026-12-22 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 3/25 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 4/25 |
 
 ### Designs
 | ID | REQ | Status |
@@ -28,7 +28,7 @@ _Generated 2026-12-22 — do not edit between the markers._
 | [TASK-001-07](tasks/TASK-001-07.md) | Bộ nhớ dài hạn: repository theo chủ sở hữu và bộ lọc dữ liệu nhạy cảm | lavian-bot | M | TASK-001-02, TASK-001-20 | `done` |
 | [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `reviewed` |
 | [TASK-001-09](tasks/TASK-001-09.md) | Agent: system prompt, context builder, output guard | lavian-bot | M | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-20, TASK-001-21 | `reviewed` |
-| [TASK-001-10](tasks/TASK-001-10.md) | Telegram adapter lõi: container, Application, chuỗi gate, văn bản cố định | lavian-bot | M | TASK-001-04, TASK-001-05, TASK-001-06, TASK-001-07, TASK-001-08, TASK-001-21 | `reviewed` |
+| [TASK-001-10](tasks/TASK-001-10.md) | Telegram adapter lõi: container, Application, chuỗi gate, văn bản cố định | lavian-bot | M | TASK-001-04, TASK-001-05, TASK-001-06, TASK-001-07, TASK-001-08, TASK-001-21 | `done` |
 | [TASK-001-11](tasks/TASK-001-11.md) | Chat handler: chỉ báo đang soạn, gọi agent, xử lý lỗi/timeout, enqueue trích xuất | lavian-bot | M | TASK-001-09, TASK-001-10, TASK-001-19, TASK-001-20, TASK-001-21, TASK-001-24, TASK-001-25 | `pending` |
 | [TASK-001-12](tasks/TASK-001-12.md) | Lệnh bộ nhớ /memory và /forget với inline keyboard | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
 | [TASK-001-13](tasks/TASK-001-13.md) | Lệnh quản trị Telegram: /pending /approve /block /unblock /setrole /setdept /setname /whois | lavian-bot | M | TASK-001-06, TASK-001-10, TASK-001-16, TASK-001-21 | `pending` |
@@ -43,7 +43,7 @@ _Generated 2026-12-22 — do not edit between the markers._
 | [TASK-001-22](tasks/TASK-001-22.md) | Lệnh /lang chọn ngôn ngữ hiển thị (inline keyboard, lưu bền) | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
 | [TASK-001-23](tasks/TASK-001-23.md) | Bộ LLM eval đa ngôn ngữ: viết tắt/khẩu ngữ (≥30) và prompt injection (≥45) | lavian-bot | M | TASK-001-08, TASK-001-09, TASK-001-11, TASK-001-17, TASK-001-20, TASK-001-21, TASK-001-25 | `pending` |
 | [TASK-001-24](tasks/TASK-001-24.md) | PreviousTurnForgetter: xử lý 'đừng nhớ' cho lượt trước, độc lập Telegram | lavian-bot | S | TASK-001-04, TASK-001-08 | `pending` |
-| [TASK-001-25](tasks/TASK-001-25.md) | Agent LangGraph: tool registry, graph, AgentRunner | lavian-bot | S | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-09 | `pending` |
+| [TASK-001-25](tasks/TASK-001-25.md) | Agent LangGraph: tool registry, graph, AgentRunner | lavian-bot | S | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-09 | `reviewed` |
 
 ### Test plans
 | ID | Task | Status |
