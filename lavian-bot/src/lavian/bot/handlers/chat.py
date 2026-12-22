@@ -1,0 +1,286 @@
+"""Answers text messages of active employees (DESIGN-001, "Xử lý một tin văn bản")."""
+
+import asyncio
+import time
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from typing import Final
+from uuid import UUID
+
+import structlog
+from telegram import Message, Update
+from telegram.error import TelegramError
+from telegram.ext import ContextTypes, MessageHandler, filters
+
+from lavian.agent.context import ChatContext, LanguageContext
+from lavian.agent.runner import AgentReply
+from lavian.bot.commands import BotApplication
+from lavian.bot.container import Container
+from lavian.bot.messages import (
+    MSG_AI_BUSY,
+    MSG_BUSY_PREVIOUS,
+    MSG_DONT_REMEMBER_ACK,
+    MSG_DONT_REMEMBER_RETRY,
+    MSG_RATE_LIMITED,
+    reply_fixed,
+)
+from lavian.bot.sender import send_text, typing_loop
+from lavian.core.guards import UserBusy
+from lavian.core.injection import looks_like_injection
+from lavian.i18n.detect import detect_language_request
+from lavian.i18n.translate import t, welcome_text
+from lavian.i18n.types import Lang
+from lavian.identity.types import Principal
+from lavian.memory.long_term.sensitive import contains_sensitive, is_do_not_remember
+from lavian.memory.short_term import Session
+
+ORDER = 20
+
+# A turn must end before its `UserLock` expires, as the lock is not renewed. The remainder of
+# the lock's lifetime covers its slow acquisition and release.
+TURN_SHARE_OF_LOCK: Final = 10 / 12
+APOLOGY_SHARE_OF_LOCK: Final = 1 / 12
+# Slightly more than the publisher needs to give up on a broker that does not answer.
+ENQUEUE_TIMEOUT_SECONDS: Final = 5
+
+log = structlog.get_logger()
+
+
+@dataclass(slots=True)
+class _Turn:
+    """One message and how far its processing came, which decides how a failure is answered."""
+
+    message: Message
+    text: str
+    principal: Principal
+    employee_id: int
+    lang: Lang
+    started: float
+    first_action_ms: int
+    # What a "don't remember this" message is told about the turn before it.
+    forget_notice: str | None = None
+    # Set before sending: from then on a part of the answer may have been delivered.
+    answering: bool = False
+    # The stored snapshot that the worker is to be told about.
+    extraction: tuple[UUID, int] | None = None
+
+
+class ChatHandler:
+    def __init__(self, container: Container) -> None:
+        self._services = container
+
+    async def __call__(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        started = time.perf_counter()
+        message, data = update.message, context.user_data
+        if message is None or message.text is None or data is None:
+            return
+        principal: Principal = data["principal"]
+        if principal.employee_id is None:
+            return
+        async with typing_loop(context.bot, message.chat_id):
+            turn = _Turn(
+                message=message,
+                text=message.text,
+                principal=principal,
+                employee_id=principal.employee_id,
+                lang=data["lang"],
+                started=started,
+                first_action_ms=_ms_since(started),
+            )
+            try:
+                async with self._services.user_lock.acquire(turn.employee_id):
+                    await self._process(update, context, turn)
+            except UserBusy:
+                await reply_fixed(update, context, MSG_BUSY_PREVIOUS)
+        # Neither the typing indicator nor the employee's next message waits for the broker.
+        if turn.extraction is not None:
+            await self._enqueue(turn.employee_id, *turn.extraction)
+
+    async def _process(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, turn: _Turn
+    ) -> None:
+        """Answer the message, or apologize if that fails before the answer is being sent."""
+        lock_seconds = self._services.user_lock.TTL_SECONDS
+        try:
+            async with asyncio.timeout(lock_seconds * TURN_SHARE_OF_LOCK):
+                await self._answer(update, context, turn)
+        except TelegramError:
+            # Another message would most likely fail as well. The error handler logs this.
+            raise
+        except Exception as exc:
+            log.warning("chat.failed", employee_id=turn.employee_id, error_type=type(exc).__name__)
+            if turn.answering:
+                return
+            try:
+                async with asyncio.timeout(lock_seconds * APOLOGY_SHARE_OF_LOCK):
+                    await self._send(context, turn, t(MSG_AI_BUSY, turn.lang))
+            except TimeoutError:
+                # Not raised: the error handler would apologize again, perhaps a second time.
+                log.warning("chat.apology_timeout", employee_id=turn.employee_id)
+
+    async def _answer(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, turn: _Turn
+    ) -> None:
+        services, employee_id, text = self._services, turn.employee_id, turn.text
+        do_not_remember = is_do_not_remember(text)
+        decision = await services.rate_limiter.hit(employee_id, "day")
+        if not decision.allowed:
+            if decision.should_notify:
+                await reply_fixed(
+                    update,
+                    context,
+                    MSG_RATE_LIMITED,
+                    limit=decision.limit,
+                    window=t("rate_window.day", turn.lang),
+                    reset_at=decision.reset_at,
+                )
+            return
+        if do_not_remember:
+            # Until the forgetter reports success, nothing may claim that it did.
+            turn.forget_notice = MSG_DONT_REMEMBER_RETRY
+
+        # Before anything that can fail for long, so that the message is not lost (AC-17).
+        session = await services.sessions.append(employee_id, "user", text)
+        session_id, number = session.session_id, session.turn
+        requested_language = detect_language_request(text)
+        if requested_language is not None:
+            await services.sessions.set_reply_language(employee_id, requested_language)
+            session = session.model_copy(update={"reply_language": requested_language})
+        injection_suspected = looks_like_injection(text)
+        remember = not (
+            do_not_remember
+            or injection_suspected
+            or turn.message.forward_origin is not None
+            or contains_sensitive(text)
+        )
+        if do_not_remember:
+            await self._forget_previous(turn, session)
+            session = await services.sessions.load(employee_id)
+        if not turn.principal.welcomed:
+            # The gates read the profile before this message had the lock, so the message before
+            # it may have been greeted since.
+            turn.principal = await services.identity.get_principal(
+                turn.principal.telegram_user_id, fresh=True
+            )
+
+        async with asyncio.timeout(services.settings.llm_timeout_seconds):
+            reply = await services.agent_runner.run(
+                turn.principal,
+                ChatContext("private", turn.message.chat_id),
+                session,
+                text,
+                LanguageContext(display=turn.lang, session=session.reply_language),
+                injection_suspected=injection_suspected,
+            )
+        greeting = (
+            None if turn.principal.welcomed else welcome_text(turn.principal.full_name, turn.lang)
+        )
+        turn.answering = True
+        await self._send(context, turn, reply.text, greeting=greeting)
+        self._log_reply(
+            turn,
+            reply,
+            session_lang_set=requested_language is not None,
+            injection_suspected=injection_suspected,
+        )
+
+        # The employee has the answer: from here on failures are only logged, each on its own.
+        if greeting is not None:
+            await self._after_reply(turn, "welcomed", services.identity.mark_welcomed(employee_id))
+        # Without the greeting and the notice, which the model would imitate in later turns.
+        await self._after_reply(
+            turn, "session", services.sessions.append(employee_id, "assistant", reply.text)
+        )
+        # The snapshot is stored under the lock: a "don't remember this" right after this message
+        # must find it.
+        if remember and await self._after_reply(
+            turn,
+            "snapshot",
+            services.snapshots.put(employee_id, session_id, number, text, reply.text),
+        ):
+            turn.extraction = (session_id, number)
+
+    async def _forget_previous(self, turn: _Turn, session: Session) -> None:
+        services = self._services
+        try:
+            outcome = await services.previous_turn_forgetter.forget(
+                turn.employee_id, session.session_id, session.turn
+            )
+        except Exception:
+            # Perhaps the turn is still in the session, where the agent would see it next time.
+            if session.turn > 1:
+                try:
+                    await services.sessions.remove_turn(turn.employee_id, session.turn - 1)
+                except Exception as exc:
+                    log.warning(
+                        "chat.previous_turn_kept",
+                        employee_id=turn.employee_id,
+                        error_type=type(exc).__name__,
+                    )
+            raise
+        if outcome == "ack":
+            turn.forget_notice = MSG_DONT_REMEMBER_ACK
+
+    async def _send(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        turn: _Turn,
+        text: str,
+        *,
+        greeting: str | None = None,
+    ) -> None:
+        """Send the text with the fixed texts around it, which use the display language."""
+        notice = t(turn.forget_notice, turn.lang) if turn.forget_notice else None
+        parts = [part for part in (greeting, text, notice) if part]
+        await send_text(context.bot, turn.message.chat_id, "\n\n".join(parts))
+
+    async def _after_reply(self, turn: _Turn, step: str, action: Awaitable[object]) -> bool:
+        """Run a step that must not disturb the delivered answer; False if it failed."""
+        try:
+            await action
+        except Exception as exc:
+            log.warning(
+                "chat.after_reply_failed",
+                employee_id=turn.employee_id,
+                reason=step,
+                error_type=type(exc).__name__,
+            )
+            return False
+        return True
+
+    async def _enqueue(self, employee_id: int, session_id: UUID, turn: int) -> None:
+        """Ask for the extraction. If this fails, the turn is not remembered."""
+        try:
+            async with asyncio.timeout(ENQUEUE_TIMEOUT_SECONDS):
+                await self._services.extraction_queue.enqueue(employee_id, session_id, turn)
+        except Exception as exc:
+            log.warning(
+                "chat.enqueue_failed", employee_id=employee_id, error_type=type(exc).__name__
+            )
+
+    def _log_reply(
+        self, turn: _Turn, reply: AgentReply, *, session_lang_set: bool, injection_suspected: bool
+    ) -> None:
+        log.info(
+            "chat.reply",
+            employee_id=turn.employee_id,
+            latency_ms=_ms_since(turn.started),
+            first_action_ms=turn.first_action_ms,
+            guarded=reply.guarded,
+            prompt_tokens=reply.usage.prompt_tokens,
+            completion_tokens=reply.usage.completion_tokens,
+            lang=turn.lang,
+            session_lang_set=session_lang_set,
+            injection_suspected=injection_suspected,
+        )
+
+
+def _ms_since(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def register(application: BotApplication, container: Container) -> None:
+    text_message = filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND
+    application.add_handler(
+        MessageHandler(text_message & filters.ChatType.PRIVATE, ChatHandler(container))
+    )

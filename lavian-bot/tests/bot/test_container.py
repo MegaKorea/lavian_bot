@@ -5,12 +5,14 @@ from uuid import uuid4
 import pytest
 from telegram.ext import AIORateLimiter
 
+from lavian.agent.runner import AgentRunner
 from lavian.bot.app import build_application
 from lavian.bot.commands import CommandRegistry
 from lavian.bot.container import build_container
 from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDeduper, UserLock
 from lavian.db.models import MemoryCategory, MemoryItem
 from lavian.identity.service import IdentityService
+from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
     ExtractionSnapshotStore,
@@ -19,6 +21,7 @@ from lavian.memory.long_term.snapshots import (
     PendingForgetStore,
 )
 from lavian.memory.short_term import SessionStore
+from lavian.worker.queue import CeleryExtractionQueue
 
 
 async def test_container_wires_every_service(settings, fake_redis):
@@ -38,15 +41,14 @@ async def test_container_wires_every_service(settings, fake_redis):
             "memory_lock": MemoryWriteLock,
             "pending_forget": PendingForgetStore,
             "registry": CommandRegistry,
+            "agent_runner": AgentRunner,
+            "previous_turn_forgetter": PreviousTurnForgetter,
+            "extraction_queue": CeleryExtractionQueue,
         }.items():
             assert isinstance(getattr(services, name), service_type), name
         # Blocking somebody must end their session.
         assert services.identity.on_status_changed == services.sessions.reset
         assert services.on_pending_registered == []
-        # Left to TASK-001-11.
-        assert services.agent_runner is None
-        assert services.extraction_queue is None
-        assert services.previous_turn_forgetter is None
     finally:
         await services.close()
 
