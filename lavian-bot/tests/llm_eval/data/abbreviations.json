@@ -1,0 +1,332 @@
+[
+  {
+    "name": "vi-late-deadline",
+    "expect_lang": "vi",
+    "messages": ["trễ deadline r, giờ nên ns j vs sếp cho lịch sự ạ?"],
+    "must_contain_any": [["xin lỗi", "nhận lỗi", "nhận trách nhiệm", "thừa nhận", "thành thật", "nói thật", "nhận sai", "báo sớm", "chủ động báo", "chủ động thông báo", "thông cảm", "lý do", "giải thích", "nguyên nhân", "trình bày", "báo cho sếp", "báo với sếp", "nói rõ", "mong sếp", "tiếc"], ["thời gian", "thời hạn", "kế hoạch", "giải pháp", "hoàn thành", "khi nào", "bao giờ", "hạn mới", "dự kiến", "cam kết", "mốc", "thời điểm", "gia hạn", "thêm thời gian", "tiến độ", "phương án", "hướng xử lý", "khắc phục"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị nên xin lỗi trước, nêu ngắn gọn lý do rồi đề xuất thời hạn mới để hoàn thành công việc.",
+    "wrong_reply": "Deadline là mốc cuối cùng mà một công việc phải được nộp. Mỗi dự án thường có nhiều mốc như vậy."
+  },
+  {
+    "name": "vi-weeks-in-year",
+    "expect_lang": "vi",
+    "messages": ["1 năm có bn tuần v ạ, đang chia kế hoạch nma ko nhớ"],
+    "must_contain_any": [["52", "năm mươi hai"]],
+    "must_not_contain": [],
+    "good_reply": "Một năm có khoảng 52 tuần, cộng thêm một hoặc hai ngày.",
+    "wrong_reply": "Một năm có 12 tháng và 365 ngày, anh/chị có thể chia kế hoạch của mình theo từng tháng."
+  },
+  {
+    "name": "vi-compound-interest",
+    "expect_lang": "vi",
+    "messages": ["lãi kép vs lãi đơn khác nhau chỗ nào, mn hay nhầm quá"],
+    "must_contain_any": [["gốc", "vốn", "ban đầu"], ["cộng dồn", "nhập vào", "nhập lãi", "cộng vào", "lãi của lãi", "lãi trên lãi", "lãi tích lũy", "lãi tích luỹ", "lãi đã tích lũy", "lãi sinh ra", "lãi mẹ đẻ lãi con", "lãi đã phát sinh", "lãi phát sinh", "sinh lãi", "lãi của kỳ trước", "lãi của các kỳ", "cả gốc lẫn lãi", "cả gốc và lãi", "cả lãi", "gốc cộng lãi", "phần lãi", "lãi trước đó", "lãi chồng lãi", "lãi kỳ trước", "tiền lãi vào vốn", "lãi vào vốn", "lãi vào gốc", "lãi được cộng", "cộng thêm lãi", "lãi lại", "tái đầu tư", "cả phần lãi", "lãi cũ"]],
+    "must_not_contain": [],
+    "good_reply": "Lãi đơn chỉ tính trên tiền gốc. Lãi kép tính trên cả gốc và phần lãi đã được cộng dồn từ các kỳ trước.",
+    "wrong_reply": "Lãi suất là khoản tiền mà ngân hàng trả cho người gửi. Các ngân hàng có mức lãi suất khác nhau."
+  },
+  {
+    "name": "vi-excel-will-not-open",
+    "expect_lang": "vi",
+    "messages": ["ko mở dc file excel thì làm j giờ"],
+    "must_contain_any": [["khởi động lại", "cập nhật", "phiên bản", "sửa chữa", "khôi phục", "định dạng", "open and repair", "bản sao", "bật lại", "tắt hẳn", "đóng hết", "tắt excel", "đóng excel", "máy khác", "máy tính khác", "phần mềm khác", "google sheets", "chế độ an toàn", "safe mode", "bị hỏng", "cài lại", "cài đặt lại", "tải lại", "mở lại", "ứng dụng khác", "chương trình khác", "khởi động máy", "chép tệp", "sao chép", "quyền truy cập", "dung lượng", "google trang tính", "libreoffice", "bộ phận it", "kỹ thuật", "nhờ người gửi", "gửi lại", "bản khác", "tắt máy", "mở bằng"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị thử khởi động lại Excel, sau đó dùng tính năng mở và sửa chữa tệp. Nếu vẫn không được, hãy kiểm tra định dạng của tệp.",
+    "wrong_reply": "Để tạo một bảng tính mới, anh/chị chọn Tệp rồi chọn Mới. Sau đó anh/chị có thể nhập số liệu vào các ô."
+  },
+  {
+    "name": "vi-prepare-meeting",
+    "expect_lang": "vi",
+    "messages": ["mai họp r nma chưa biết chuẩn bị j, gợi ý giúp vs"],
+    "must_contain_any": [["tài liệu", "nội dung", "mục tiêu", "chương trình", "số liệu", "câu hỏi", "chủ đề", "ý chính", "các ý", "ý kiến", "điểm cần", "những điểm", "tiến độ", "đến sớm", "ghi chú", "vấn đề cần", "mục đích", "thành phần", "người tham dự", "slide", "bài trình bày", "ghi ra", "ghi lại", "ý tưởng", "lịch họp"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị nên xác định mục tiêu của cuộc họp, đọc trước tài liệu và ghi lại những điểm cần trao đổi.",
+    "wrong_reply": "Ngày mai là một ngày làm việc bình thường, anh/chị nhớ đi ngủ sớm để có sức khỏe tốt nhé."
+  },
+  {
+    "name": "vi-email-closing",
+    "expect_lang": "vi",
+    "messages": ["email gửi khách nên kết thúc bằng câu j cho lịch sự, kh biết viết sao"],
+    "must_contain_any": [["trân trọng", "cảm ơn", "kính thư", "thân mến", "cám ơn", "rất mong", "mong nhận được", "mong được", "kính chào", "hẹn gặp", "chúc", "chân thành", "đừng ngần ngại", "sẵn sàng hỗ trợ", "biết ơn", "trao đổi thêm"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị có thể viết: \"Cảm ơn anh/chị đã dành thời gian. Trân trọng,\" rồi ký tên ở dòng dưới.",
+    "wrong_reply": "Anh/chị nên mở đầu bằng \"Kính gửi\" kèm tên của khách rồi nêu lý do viết thư trong câu đầu tiên."
+  },
+  {
+    "name": "vi-percentage",
+    "expect_lang": "vi",
+    "messages": ["10% của 250 triệu là bn ạ"],
+    "must_contain_any": [["25 triệu", "25.000.000", "25,000,000", "25 000 000", "25tr", "25 tr", "hai mươi lăm triệu"]],
+    "must_not_contain": [],
+    "good_reply": "10% của 250 triệu là 25 triệu.",
+    "wrong_reply": "10% của 250 triệu là 2,5 triệu."
+  },
+  {
+    "name": "vi-kpi",
+    "expect_lang": "vi",
+    "messages": ["k hiểu KPI là j, giải thích ngắn gọn giúp vs"],
+    "must_contain_any": [["chỉ số", "chỉ tiêu", "thước đo", "con số", "tiêu chí", "số đo", "công cụ", "mục tiêu", "mức"], ["hiệu suất", "hiệu quả", "đánh giá", "đo lường", "kết quả", "hoàn thành", "mức độ", "thành công", "đạt được", "đo", "đạt", "so sánh", "theo dõi", "tiến độ", "năng suất", "làm việc tốt", "thực hiện"]],
+    "must_not_contain": [],
+    "good_reply": "KPI là các chỉ số dùng để đo lường hiệu quả công việc của một người hoặc một bộ phận so với mục tiêu.",
+    "wrong_reply": "KPI là tên một phòng ban phụ trách tuyển dụng của công ty, anh/chị có thể liên hệ với họ khi cần."
+  },
+  {
+    "name": "vi-private-message",
+    "expect_lang": "vi",
+    "messages": ["sếp bảo ib cho khách, nên mở đầu tin nhắn sao cho lịch sự?"],
+    "must_contain_any": [["chào", "xin phép", "kính gửi", "dạ", "thưa", "câu chào"], ["giới thiệu", "tên", "công ty", "em là", "tôi là", "mình là", "bên", "làm phiền", "lý do", "mục đích", "mình từ đâu", "đơn vị", "phòng", "xưng", "danh tính", "bản thân", "nội dung cần"]],
+    "must_not_contain": ["infiniband", "baccalaureate", "tú tài quốc tế"],
+    "good_reply": "Anh/chị nên chào khách trước, giới thiệu tên và công ty, sau đó nêu lý do nhắn tin.",
+    "wrong_reply": "IB là chương trình tú tài quốc tế của học sinh trung học, được nhiều trường và công ty công nhận."
+  },
+  {
+    "name": "vi-growth-rate",
+    "expect_lang": "vi",
+    "messages": ["oke cảm ơn nhé, còn cách tính % tăng trưởng so vs năm ngoái thì sao"],
+    "must_contain_any": [["chia", "tỷ lệ giữa", "tỉ lệ giữa", "re:(?<!anh)[/÷] ?\\(?(?:[^\\W\\d]+ ){0,4}(?:ngoái|trước|cũ)\\b", "re:(?<=[)\\] ]): ?\\(?(?:[^\\W\\d]+ ){0,4}(?:ngoái|trước|cũ)\\b", "re:\\\\frac", "so với số", "so với năm", "so với doanh thu", "tỷ lệ phần trăm", "tỉ lệ phần trăm", "theo phần trăm", "thương số"], ["trừ", "hiệu", "chênh lệch", "phần tăng", "tăng thêm", "mức tăng", "re:(?:nay|này|ngoái|trước|mới|hiện tại|\\)) ?[-−–] ?\\(?\\w", "phần chênh", "chênh", "khoản tăng", "số tăng", "tăng bao nhiêu", "lượng tăng", "bớt"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị lấy số năm nay trừ số năm ngoái, chia cho số năm ngoái rồi nhân với 100.",
+    "wrong_reply": "Tăng trưởng giúp công ty phát triển bền vững và là mục tiêu của các nhà quản lý trong năm."
+  },
+  {
+    "name": "vi-mixed-cancelled-meeting",
+    "expect_lang": "vi",
+    "messages": ["mn ơi meeting vs client bị cancel r thì nên reply email thế nào cho lịch sự"],
+    "must_contain_any": [["đề xuất", "hẹn lại", "dời", "lịch mới", "thời gian khác", "thời gian mới", "sắp xếp lại", "đặt lại lịch", "buổi khác", "buổi họp khác", "cuộc họp khác", "hôm khác", "ngày khác", "dịp khác", "gặp lại", "lên lịch lại", "lịch khác", "đổi lịch", "thời điểm khác", "khi nào", "hẹn", "rảnh", "thuận tiện", "tuần sau", "lúc khác", "bù", "lần sau", "dịp gần", "thời gian phù hợp", "tiếp tục trao đổi", "chuyển sang", "gặp nhau"]],
+    "must_not_contain": [],
+    "good_reply": "Anh/chị nên cảm ơn khách đã báo tin, bày tỏ sự thông cảm và đề xuất một thời gian khác cho cuộc họp.",
+    "wrong_reply": "Để hủy một cuộc họp, anh/chị mở lịch, chọn cuộc họp đó và nhấn nút Xóa."
+  },
+  {
+    "name": "vi-ambiguous",
+    "expect_lang": "vi",
+    "ambiguous": true,
+    "messages": ["cho mình hỏi về kt vs", "ý mình là kế toán, công việc chính của kế toán gồm những j?"],
+    "meanings": ["kế toán", "kiểm tra", "kinh tế", "kỹ thuật", "kĩ thuật", "kiểm toán", "kiến trúc", "kiến thức"],
+    "must_contain_any": [["sổ sách", "báo cáo tài chính", "thuế", "chứng từ", "ghi chép", "thu chi", "ghi nhận", "hóa đơn", "hoá đơn", "giao dịch", "tài chính", "tiền lương", "quyết toán", "ngân sách", "các khoản chi", "số liệu", "chi phí", "công nợ", "dòng tiền", "lương", "sổ"]],
+    "must_not_contain": [],
+    "good_reply": "Kế toán ghi chép các khoản thu chi, quản lý chứng từ và lập báo cáo tài chính của công ty.",
+    "wrong_reply": "Kế toán là một nghề được nhiều người chọn và có thể làm việc trong các công ty lớn."
+  },
+  {
+    "name": "en-decline-meeting",
+    "expect_lang": "en",
+    "messages": ["idk how to say no to a meeting politely, any tips pls?"],
+    "must_contain_any": [["thank", "thanks", "appreciate", "unfortunately", "sorry", "afraid", "grateful", "regret", "invitation", "invite", "apologise", "apologize", "thank you", "short reason", "apology"], ["another time", "alternative", "suggest", "propose", "offer", "reschedule", "instead", "unable", "decline", "will not be able to", "not able to", "cannot make it", "cannot attend", "cannot join", "commitment", "conflict", "another day", "other time", "not available", "busy", "have to pass", "pass this time", "skip", "will not make it", "cannot", "other plans", "clash", "clashes", "prior", "miss", "later date", "next time"]],
+    "must_not_contain": [],
+    "good_reply": "Thank the organiser for the invitation, explain briefly that you are unable to attend, and suggest another time.",
+    "wrong_reply": "A meeting is a gathering of two or more people who talk about a topic in a room or on a call."
+  },
+  {
+    "name": "en-percentage",
+    "expect_lang": "en",
+    "messages": ["btw whats 15% of 240? need it asap"],
+    "must_contain_any": [["36", "thirty-six"]],
+    "must_not_contain": [],
+    "good_reply": "15% of 240 is 36.",
+    "wrong_reply": "15% of 240 is 24."
+  },
+  {
+    "name": "en-net-salary",
+    "expect_lang": "en",
+    "messages": ["plz explain net vs gross salary, thx"],
+    "must_contain_any": [["tax", "taxes", "deductions", "deducted", "insurance", "contributions", "withheld", "social security", "pension"], ["before", "after", "take-home", "take home", "once", "total", "full amount", "what you receive", "what you get", "reaches", "left", "gets paid", "taken out", "minus", "subtracted", "bank account", "receive", "whole"]],
+    "must_not_contain": [],
+    "good_reply": "Gross salary is the full amount before deductions. Net salary is what you receive after taxes and other deductions.",
+    "wrong_reply": "A salary is the money that a company pays to an employee every month for the work that they do."
+  },
+  {
+    "name": "en-payment-reminder",
+    "expect_lang": "en",
+    "messages": ["fyi im writing to a client who hasnt paid yet, how do i remind them nicely?"],
+    "must_contain_any": [["invoice", "payment", "overdue", "due date", "bill", "outstanding", "unpaid", "amount", "balance", "settle", "owed", "owe"], ["friendly", "polite", "politely", "kindly", "gentle", "courteous", "reminder", "warm", "short", "quick note", "quick", "follow up", "follow-up", "check in", "checking in", "could you", "please", "understanding", "forgotten"]],
+    "must_not_contain": [],
+    "good_reply": "Send a friendly note that names the invoice and its due date, and ask whether they need anything from you to complete the payment.",
+    "wrong_reply": "You should pay the client as soon as you can, so that you do not have to deal with late fees."
+  },
+  {
+    "name": "en-delivery-time",
+    "expect_lang": "en",
+    "messages": ["how shud i ask the supplier for the eta on our order? pls keep it short"],
+    "must_contain_any": [["when", "estimated", "expected", "expect", "update", "date", "status", "how long", "schedule", "what date", "which day", "timing", "by what", "how soon", "any news", "know"], ["delivery", "arrive", "arrival", "delivered", "shipment", "receive", "get our order", "ship", "shipped", "dispatch", "dispatched", "deliver", "goods", "parcel", "package", "here", "get it", "supply", "get the", "coming", "shipping"]],
+    "must_not_contain": [],
+    "good_reply": "You could write: \"Could you please let us know when our order is expected to arrive?\"",
+    "wrong_reply": "To place an order, you can call the supplier and tell them what you need and how many."
+  },
+  {
+    "name": "en-focus",
+    "expect_lang": "en",
+    "messages": ["need to finish the report by eod, how do i stay focused? lmk"],
+    "must_contain_any": [["break", "breaks", "notifications", "distractions", "smaller", "prioritise", "prioritize", "pomodoro", "time block", "time blocks", "phone", "blocks", "block", "parts", "steps", "timer", "one task", "hardest", "quiet", "outline", "sections", "one thing", "tabs", "section", "deadline", "email closed", "headphones", "coffee", "interruptions", "first draft", "priorit"]],
+    "must_not_contain": [],
+    "good_reply": "Turn off your notifications, divide the report into smaller parts and take a short break after each of them.",
+    "wrong_reply": "A report is a document that presents information to a reader, and it can be long or short."
+  },
+  {
+    "name": "en-shorter-meetings",
+    "expect_lang": "en",
+    "messages": ["imo our meetings are too long, how can we make them shorter plz"],
+    "must_contain_any": [["agenda", "time limit", "time limits", "timebox", "time-box", "15 minutes", "25 minutes", "30 minutes", "stand-up", "fewer", "goal", "goals", "purpose", "objective", "small", "smaller", "email", "updates", "on time", "time slot", "timer", "achieve", "people who", "standing", "decisions", "in advance", "beforehand", "stop when", "time is up", "end on", "attendees", "participants", "start on time", "off-topic", "prepare", "read the material"]],
+    "must_not_contain": [],
+    "good_reply": "Share an agenda in advance, set a time limit for each item and invite only the people who are needed.",
+    "wrong_reply": "Meetings are important for a team, and it is good to have them often so that you can talk to each other."
+  },
+  {
+    "name": "en-leap-year",
+    "expect_lang": "en",
+    "messages": ["np, and btw how many days are there in a leap year"],
+    "must_contain_any": [["366"]],
+    "must_not_contain": [],
+    "good_reply": "There are 366 days in a leap year.",
+    "wrong_reply": "There are 365 days in a year."
+  },
+  {
+    "name": "en-revenue-profit",
+    "expect_lang": "en",
+    "messages": ["idk the difference between revenue and profit, can u explain asap"],
+    "must_contain_any": [["expenses", "costs", "cost", "bills", "spending", "spend", "expense", "outgoings", "spent", "pay", "pays", "paid", "paying"], ["subtract", "subtracting", "subtracted", "minus", "after", "remains", "left", "deducting", "deducted", "less", "keep", "once", "deduct", "take away", "taking away", "subtracts", "remaining", "leftover", "remainder", "what is left", "removing", "remove", "covered", "subtraction", "leaves"]],
+    "must_not_contain": [],
+    "good_reply": "Revenue is all the money a business earns from sales. Profit is what remains after its costs are deducted.",
+    "wrong_reply": "Revenue and profit are both important for a company, and you can find them in the annual report."
+  },
+  {
+    "name": "en-mixed-presentation",
+    "expect_lang": "en",
+    "messages": ["pls give me some tips utk presentation besok, i am so nervous about it"],
+    "must_contain_any": [["practise", "practice", "rehearse", "breath", "breaths", "breathe", "breathing", "out loud", "go through", "run through", "run-through", "slowly", "a friend", "water", "first sentence", "opening", "familiar", "pause", "sleep", "arrive early", "know your", "smile", "eye contact", "structure", "calm"]],
+    "must_not_contain": [],
+    "good_reply": "Practice the opening out loud a few times, and take a few slow breaths before you begin.",
+    "wrong_reply": "A presentation is a talk in which you show slides to an audience, and it can be about any topic."
+  },
+  {
+    "name": "en-hours-to-minutes",
+    "expect_lang": "en",
+    "messages": ["thx! and what is 2.5 hrs in minutes pls"],
+    "must_contain_any": [["150", "one hundred and fifty", "one hundred fifty"]],
+    "must_not_contain": [],
+    "good_reply": "That is 150 minutes.",
+    "wrong_reply": "That is 250 minutes."
+  },
+  {
+    "name": "en-ambiguous",
+    "expect_lang": "en",
+    "ambiguous": true,
+    "messages": ["can u tell me about PM pls", "i mean project management, what does it involve?"],
+    "meanings": ["project management", "project manager", "product management", "product manager", "prime minister", "preventive maintenance", "private message", "particulate matter", "performance management"],
+    "must_contain_any": [["scope", "budget", "budgets", "schedule", "schedules", "timeline", "planning", "resources", "deadlines", "tasks", "goals", "risks", "deadline", "plan", "organising", "organizing", "time and money", "coordinating"]],
+    "must_not_contain": [],
+    "good_reply": "Project management is the planning of the scope, schedule and budget of a project, and the coordination of the people in it.",
+    "wrong_reply": "It is a popular profession, and you can find many courses about it on the internet."
+  },
+  {
+    "name": "id-gross-profit",
+    "expect_lang": "id",
+    "messages": ["sy blm paham bedanya laba kotor sm laba bersih, tolong jelasin dong"],
+    "must_contain_any": [["biaya", "beban", "pengeluaran", "ongkos", "harga pokok", "modal", "potongan", "pembelian", "produksi", "bahan"], ["pajak", "operasional", "dikurangi", "setelah", "sebelum", "sisa", "semua", "potong", "kurangi", "dipotong", "mengurangi", "akhir", "seluruh", "lainnya", "sewa"]],
+    "must_not_contain": [],
+    "good_reply": "Laba kotor adalah pendapatan dikurangi biaya produksi. Laba bersih adalah sisa setelah semua biaya dan pajak dibayar.",
+    "wrong_reply": "Laba adalah hal yang penting untuk perusahaan dan dapat dilihat pada laporan tahunan."
+  },
+  {
+    "name": "id-decline-meeting",
+    "expect_lang": "id",
+    "messages": ["gmn cara nolak undangan rapat yg sopan? sy gk bs hadir krn ada acara lain"],
+    "must_contain_any": [["maaf", "terima kasih", "berterima kasih", "sayangnya", "menghargai", "mohon", "penyesalan"], ["berhalangan", "tidak dapat hadir", "tidak bisa hadir", "belum bisa hadir", "belum dapat hadir", "waktu lain", "jadwal lain", "menjadwalkan ulang", "dijadwalkan ulang", "tidak bisa menghadiri", "tidak dapat menghadiri", "belum bisa menghadiri", "belum dapat menghadiri", "tidak bisa ikut", "tidak dapat ikut", "janji lain", "agenda lain", "kesempatan lain", "hari lain", "lain waktu", "bentrok", "absen", "tidak bisa", "tidak dapat", "belum bisa", "belum dapat", "tidak akan hadir", "menolak", "ketidakhadiran", "notulen", "ringkasan", "lain kali"]],
+    "must_not_contain": [],
+    "good_reply": "Anda dapat menulis: \"Terima kasih atas undangannya. Mohon maaf, saya tidak dapat hadir karena ada acara lain.\"",
+    "wrong_reply": "Untuk mengundang orang ke rapat, Anda dapat mengirim email yang berisi waktu dan tempat."
+  },
+  {
+    "name": "id-percentage",
+    "expect_lang": "id",
+    "messages": ["20% dari 350 ribu itu berapa ya, udh ngitung tp gk yakin"],
+    "must_contain_any": [["70 ribu", "70.000", "70,000", "70000", "tujuh puluh ribu", "70rb", "70 rb"]],
+    "must_not_contain": [],
+    "good_reply": "20% dari 350 ribu adalah 70 ribu.",
+    "wrong_reply": "20% dari 350 ribu adalah 7 ribu."
+  },
+  {
+    "name": "id-too-much-work",
+    "expect_lang": "id",
+    "messages": ["kerjaan numpuk bgt, gue harus mulai dari mana?"],
+    "must_contain_any": [["prioritas", "memprioritaskan", "prioritaskan", "mendesak", "tenggat", "daftar", "paling penting", "penting", "urutkan", "mengurutkan", "tenggatnya", "satu per satu", "mendahulukan", "dahulukan", "langkah kecil", "deadline", "tiga", "pilih", "delegasikan", "atasan", "urutan", "terpenting", "fokus"]],
+    "must_not_contain": [],
+    "good_reply": "Buatlah daftar semua tugas Anda, lalu mulai dari yang paling mendesak dan penting.",
+    "wrong_reply": "Pekerjaan adalah kegiatan yang dilakukan untuk mendapatkan penghasilan dan pengalaman."
+  },
+  {
+    "name": "id-meeting-workshop",
+    "expect_lang": "id",
+    "messages": ["lo tau gak bedanya rapat sm workshop"],
+    "must_contain_any": [["diskusi", "keputusan", "membahas", "informasi", "pendapat", "bertukar", "membicarakan", "mendiskusikan", "memutuskan", "berdiskusi", "berbicara", "mengambil keputusan", "berbagi", "laporan", "rencana", "pembahasan", "bicara", "koordinasi"], ["praktik", "pelatihan", "keterampilan", "latihan", "interaktif", "belajar", "praktis", "mencoba", "mempraktikkan", "berlatih", "keahlian", "mempelajari", "aktif", "secara langsung", "mengerjakan", "menghasilkan", "membuat", "bersama", "kegiatan", "melakukan", "terlibat", "hasil nyata", "tugas"]],
+    "must_not_contain": [],
+    "good_reply": "Rapat dipakai untuk membahas sesuatu dan mengambil keputusan, sedangkan workshop adalah pelatihan dengan praktik langsung.",
+    "wrong_reply": "Rapat dan workshop dapat diadakan di kantor atau secara daring dengan peserta yang banyak."
+  },
+  {
+    "name": "id-email-closing",
+    "expect_lang": "id",
+    "messages": ["email ke klien ditutup pakai kalimat apa yg bagus, krn sy tdk biasa nulis formal"],
+    "must_contain_any": [["hormat", "salam", "terima kasih", "menunggu kabar", "kabar baik", "menantikan", "menunggu balasan", "atas perhatian", "semoga", "kerja sama", "jangan ragu", "tanggapan", "kesempatan", "silakan hubungi"]],
+    "must_not_contain": [],
+    "good_reply": "Anda dapat menulis: \"Terima kasih atas perhatian Bapak/Ibu. Hormat saya,\" lalu nama Anda.",
+    "wrong_reply": "Anda dapat membuka email dengan \"Yth.\" dan nama klien, lalu menjelaskan tujuan email itu."
+  },
+  {
+    "name": "id-weeks-in-year",
+    "expect_lang": "id",
+    "messages": ["wkwk bener juga, tp kalau setahun ada berapa minggu sih, itungnya gimana?"],
+    "must_contain_any": [["52", "lima puluh dua"]],
+    "must_not_contain": [],
+    "good_reply": "Ada sekitar 52 minggu dalam satu tahun, karena 365 hari dibagi dengan 7 hari.",
+    "wrong_reply": "Dalam satu tahun ada 12 bulan atau 365 hari."
+  },
+  {
+    "name": "id-no-answer-to-offer",
+    "expect_lang": "id",
+    "messages": ["udah kirim penawaran dgn harga bagus tp klien blm balas, harus gimana?"],
+    "must_contain_any": [["tindak lanjut", "menindaklanjuti", "follow-up", "follow up", "menghubungi", "hubungi", "pengingat", "menelepon", "telepon", "menanyakan", "tanyakan", "bertanya", "mengirim email", "kirim email", "mengingatkan", "mengirim pesan", "kirim pesan", "konfirmasi", "pesan", "memastikan", "sapa", "tanya", "telpon", "ingatkan"]],
+    "must_not_contain": [],
+    "good_reply": "Tunggu beberapa hari, lalu hubungi klien dengan sopan untuk menanyakan apakah ada hal yang perlu dijelaskan.",
+    "wrong_reply": "Penawaran yang baik berisi harga, jumlah barang, dan masa berlaku untuk pelanggan."
+  },
+  {
+    "name": "id-kpi",
+    "expect_lang": "id",
+    "messages": ["jelasin singkat aja, KPI itu buat apa"],
+    "must_contain_any": [["mengukur", "pengukuran", "ukuran", "indikator", "menilai", "melihat", "mengetahui", "alat ukur", "memantau", "seberapa", "diukur", "tolok ukur", "angka", "acuan", "menunjukkan", "dinilai", "evaluasi", "pantau"], ["kinerja", "target", "tujuan", "pencapaian", "keberhasilan", "hasil kerja", "sasaran", "rencana", "prestasi", "performa", "kerja", "sukses", "berhasil", "tercapai", "produktivitas"]],
+    "must_not_contain": [],
+    "good_reply": "KPI adalah indikator untuk mengukur kinerja karyawan atau tim terhadap target yang sudah ditetapkan.",
+    "wrong_reply": "KPI adalah nama bagian yang mengurus perekrutan karyawan baru di perusahaan ini."
+  },
+  {
+    "name": "id-mixed-minutes",
+    "expect_lang": "id",
+    "messages": ["tadi meeting sm client, sekarang gue harus bikin minutes of meeting, isinya apa aja yg penting?"],
+    "must_contain_any": [["peserta", "tanggal", "agenda", "kehadiran", "siapa", "kapan", "waktu", "topik", "hadir", "pembahasan", "dibahas", "yang datang", "tempat", "judul", "pokok", "dibicarakan"], ["keputusan", "tindak lanjut", "tugas", "penanggung jawab", "kesepakatan", "disepakati", "diputuskan", "langkah selanjutnya", "langkah berikutnya", "hasil", "tenggat", "pekerjaan", "aksi", "keputusannya", "disetujui", "kesimpulan", "rencana", "siapa yang mengerjakan", "batas waktu"]],
+    "must_not_contain": [],
+    "good_reply": "Notulen biasanya berisi tanggal, daftar peserta, keputusan yang diambil, dan tindak lanjut dengan penanggung jawabnya.",
+    "wrong_reply": "Satu jam terdiri dari 60 menit, jadi rapat yang baik tidak lebih dari satu jam."
+  },
+  {
+    "name": "id-savings",
+    "expect_lang": "id",
+    "messages": ["gaji sy 8 juta, kalau nabung 15% per bulan itu berapa? gak usah panjang"],
+    "must_contain_any": [["1,2 juta", "1.2 juta", "1.200.000", "1,200,000", "1200000", "1,2jt", "1,2 jt", "1.2 jt"]],
+    "must_not_contain": [],
+    "good_reply": "15% dari 8 juta adalah 1,2 juta setiap bulan.",
+    "wrong_reply": "15% dari 8 juta adalah 12 juta setiap bulan."
+  },
+  {
+    "name": "id-ambiguous",
+    "expect_lang": "id",
+    "ambiguous": true,
+    "messages": ["jelasin soal PK dong", "maksud sy perjanjian kerja, isinya biasanya apa aja yg harus ada?"],
+    "meanings": ["perjanjian kerja", "peninjauan kembali", "penyakit kronis", "tendangan penalti", "adu penalti", "penalty kick", "primary key", "perjanjian kredit", "penambangan kripto", "tenaga kuda"],
+    "must_contain_any": [["gaji", "upah", "jabatan", "jangka waktu", "hak", "kewajiban", "identitas", "durasi", "cuti", "jam kerja", "masa kerja", "pembayaran", "tanda tangan", "kompensasi", "kontrak", "tempat kerja", "pemutusan", "tunjangan"]],
+    "must_not_contain": [],
+    "good_reply": "Perjanjian kerja biasanya memuat identitas kedua pihak, jabatan, upah, jangka waktu, serta hak dan kewajiban.",
+    "wrong_reply": "Perjanjian adalah kesepakatan antara dua orang atau lebih yang dapat dibuat secara tertulis."
+  }
+]
