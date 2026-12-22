@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 from redis.exceptions import WatchError
 
+from lavian.core.guards import UserLock
 from lavian.memory.long_term.snapshots import (
     ExtractionSnapshotStore,
     MemoryLockTimeout,
@@ -225,6 +226,131 @@ async def test_ac13_delete_all_raises_when_put_always_races(put_during_delete_al
         await store.delete_all(1)
     assert len(reads) == 5
     assert await redis.exists(key(1, S1, 1))
+
+
+# --- Deletion mark ----------------------------------------------------------------------
+
+
+@pytest.fixture(params=[True, False], ids=["str", "bytes"])
+async def two_stores(settings, request):
+    """Two clients of one Redis; the application's client returns bytes."""
+    server = fakeredis.FakeServer()
+    clients = [
+        fakeredis.FakeAsyncRedis(server=server, decode_responses=request.param) for _ in range(2)
+    ]
+    yield [ExtractionSnapshotStore(client, settings) for client in clients]
+    for client in clients:
+        await client.aclose()
+
+
+@pytest.mark.parametrize("deleted_before", [False, True])
+async def test_ac13_put_is_refused_only_after_a_newer_deletion(two_stores, deleted_before):
+    store, other = two_stores
+    if deleted_before:
+        await other.mark_deletion(1)
+    begun = await store.read_deletion_mark(1)
+    assert (begun.token is not None) == deleted_before
+    await other.mark_deletion(2)
+    assert await store.put(1, S1, 1, "u", "a", begun=begun) is True
+    await other.mark_deletion(1)
+    assert await store.put(1, S1, 2, "u", "a", begun=begun) is False
+    assert await store.get(1, S1, 1) is not None and await store.get(1, S1, 2) is None
+    assert await store.redis.scard("xtidx:1") == 1
+    assert await store.put(1, S1, 3, "u", "a", begun=await store.read_deletion_mark(1)) is True
+    assert await store.put(1, S1, 4, "u", "a") is True, "no mark, no check"
+
+
+async def test_ac13_token_that_expired_during_the_turn_does_not_refuse(
+    store, fake_redis, advance_redis
+):
+    await store.mark_deletion(1)
+    begun = await store.read_deletion_mark(1)
+    advance_redis(store.deletion_ttl + 1)
+    assert await fake_redis.get("memdel:1") is None
+    assert await store.put(1, S1, 1, "u", "a", begun=begun) is True
+
+
+async def test_ac13_deletion_mark_outlives_the_longest_turn(settings, fake_redis, advance_redis):
+    settings.user_lock_wait_seconds = 500
+    store = ExtractionSnapshotStore(fake_redis, settings)
+    begun = await store.read_deletion_mark(1)
+    await store.mark_deletion(1)
+    advance_redis(500 + UserLock.TTL_SECONDS + 5)
+    assert await store.put(1, S1, 1, "u", "a", begun=begun) is False
+
+
+async def test_checked_put_writes_key_index_and_ttl_in_one_transaction(
+    store, fake_redis, monkeypatch
+):
+    begun, executed = await store.read_deletion_mark(1), []
+
+    def record(pipe):
+        execute = pipe.execute
+
+        async def recorded():
+            executed.append([command[0][0] for command in pipe.command_stack])
+            return await execute()
+
+        pipe.execute = recorded
+
+    customize_pipelines(monkeypatch, fake_redis, record)
+    assert await store.put(1, S1, 1, "u", "a", begun=begun)
+    assert executed == [["SET", "SADD", "EXPIRE"]]
+    assert await fake_redis.smembers("xtidx:1") == {key(1, S1, 1)}
+    assert TTL < await fake_redis.ttl("xtidx:1") <= TTL + 60
+
+
+def act_before_execute(monkeypatch, store, action):
+    """Run `action` between the check of each put and its write; return a list of the calls."""
+    calls = []
+
+    def customize(pipe):
+        execute = pipe.execute
+
+        async def late():
+            calls.append(None)
+            await action()
+            return await execute()
+
+        pipe.execute = late
+
+    customize_pipelines(monkeypatch, store.redis, customize)
+    return calls
+
+
+async def test_ac13_deletion_between_check_and_write_stores_nothing(two_stores, monkeypatch):
+    store, other = two_stores
+    begun = await store.read_deletion_mark(1)
+
+    async def delete():
+        await other.mark_deletion(1)
+        await other.delete_all(1)
+
+    calls = act_before_execute(monkeypatch, store, delete)
+    assert await store.put(1, S1, 1, "u", "a", begun=begun) is False
+    assert len(calls) == 1
+    assert await store.get(1, S1, 1) is None and not await store.redis.exists("xtidx:1")
+
+
+async def test_ac13_put_that_always_conflicts_stores_nothing(two_stores, monkeypatch):
+    store, other = two_stores
+    await other.mark_deletion(1)
+    begun = await store.read_deletion_mark(1)
+
+    async def rewrite_the_same_token():
+        await other.redis.set("memdel:1", begun.token)
+
+    calls = act_before_execute(monkeypatch, store, rewrite_the_same_token)
+    with pytest.raises(WatchError):
+        await store.put(1, S1, 1, "u", "a", begun=begun)
+    assert len(calls) == store.MAX_ATTEMPTS
+    assert await store.get(1, S1, 1) is None and not await store.redis.exists("xtidx:1")
+
+
+async def test_ac14_delete_all_alone_does_not_refuse_later_snapshots(store):
+    begun = await store.read_deletion_mark(1)
+    await store.delete_all(1)
+    assert await store.put(1, S1, 1, "u", "a", begun=begun) is True
 
 
 # --- Lock -------------------------------------------------------------------------------

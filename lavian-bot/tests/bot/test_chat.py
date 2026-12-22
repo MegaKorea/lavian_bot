@@ -581,10 +581,10 @@ async def test_ac14_second_removal_failing_too_is_only_logged(chat, monkeypatch,
 async def test_ac14_forget_waits_for_the_snapshot_of_the_previous_turn(chat, monkeypatch):
     put, entered, release = chat.container.snapshots.put, asyncio.Event(), asyncio.Event()
 
-    async def slow_put(*args):
+    async def slow_put(*args, **options):
         entered.set()
         await release.wait()
-        await put(*args)
+        return await put(*args, **options)
 
     monkeypatch.setattr(chat.container.snapshots, "put", slow_put)
     first = chat.start(MARK)
@@ -1025,6 +1025,19 @@ async def test_failure_after_the_answer_is_only_logged(chat, monkeypatch, log_ca
     assert (record["reason"], record["error_type"]) == (step, type(error).__name__)
     assert MARK not in log_capture.text
     await chat.assert_released()
+
+
+async def test_ac13_message_without_a_deletion_check_is_never_remembered(
+    chat, monkeypatch, log_capture
+):
+    broken = AsyncMock(side_effect=RedisConnectionError(MARK))
+    with monkeypatch.context() as patch:
+        patch.setattr(chat.container.snapshots, "read_deletion_mark", broken)
+        assert await chat.say("một") == [BUSY]
+    await chat.assert_nothing_remembered()
+    await chat.assert_released()
+    assert MARK not in log_capture.text
+    assert await chat.say("hai") == ["answer 1"]
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,9 @@
 """Short-lived extraction inputs and pending removal references."""
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -12,6 +14,7 @@ from redis.exceptions import LockNotOwnedError, WatchError
 
 from lavian.core import clock
 from lavian.core.config import Settings
+from lavian.core.guards import UserLock
 
 log = structlog.get_logger()
 
@@ -38,17 +41,67 @@ def _key(employee_id: int, session_id: UUID, turn: int) -> str:
     return f"xt:{employee_id}:{session_id}:{turn}"
 
 
+def _deletion_key(employee_id: int) -> str:
+    return f"memdel:{employee_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class DeletionMark:
+    """The employee's last deletion of memories at some moment; ``token`` is None without one."""
+
+    token: str | None
+
+
 class ExtractionSnapshotStore:
+    """Snapshots under ``xt:``, listed per employee in ``xtidx:``.
+
+    ``memdel:{employee_id}`` holds a random token, new for every deletion that the employee asked
+    for. A turn that began before the deletion finds another token than at its start.
+    """
+
     INDEX_GRACE_SECONDS = 60
+    DELETION_GRACE_SECONDS = 60
     MAX_ATTEMPTS = 5
 
     def __init__(self, redis: Redis, settings: Settings):
         self.redis = redis
         self.ttl = settings.memory_snapshot_ttl_seconds
+        # A turn may wait this long for the one before it, and then take this long itself. If the
+        # token expired earlier, the turn would not notice the deletion.
+        self.deletion_ttl = (
+            settings.user_lock_wait_seconds + UserLock.TTL_SECONDS + self.DELETION_GRACE_SECONDS
+        )
+
+    async def read_deletion_mark(self, employee_id: int) -> DeletionMark:
+        """Return what `put` needs to notice a deletion that happens from now on."""
+        token = await self.redis.get(_deletion_key(employee_id))
+        return DeletionMark(None if token is None else _text(token))
+
+    async def mark_deletion(self, employee_id: int) -> None:
+        """Refuse the snapshots of all turns that have already begun.
+
+        Call this before `delete_all`: a snapshot stored between the two is still deleted, whereas
+        one stored after `delete_all` would remain.
+        """
+        await self.redis.set(
+            _deletion_key(employee_id), secrets.token_hex(16), ex=self.deletion_ttl
+        )
 
     async def put(
-        self, employee_id: int, session_id: UUID, turn: int, user_text: str, assistant_text: str
-    ) -> None:
+        self,
+        employee_id: int,
+        session_id: UUID,
+        turn: int,
+        user_text: str,
+        assistant_text: str,
+        *,
+        begun: DeletionMark | None = None,
+    ) -> bool:
+        """Store a snapshot; False if the employee deleted memories since the turn has begun.
+
+        ``begun`` is the mark read at the start of the turn; without it nothing is checked.
+        Raises `WatchError`, with nothing stored, if deletions keep interfering.
+        """
         data = Snapshot(
             user_text=_encodable(user_text),
             assistant_text=_encodable(assistant_text),
@@ -56,11 +109,24 @@ class ExtractionSnapshotStore:
         )
         key = _key(employee_id, session_id, turn)
         index = f"xtidx:{employee_id}"
-        async with self.redis.pipeline(transaction=True) as pipe:
-            pipe.set(key, data.model_dump_json(), ex=self.ttl)
-            pipe.sadd(index, key)
-            pipe.expire(index, self.ttl + self.INDEX_GRACE_SECONDS)
-            await pipe.execute()
+        for _ in range(self.MAX_ATTEMPTS):
+            async with self.redis.pipeline(transaction=True) as pipe:
+                if begun is not None:
+                    await pipe.watch(_deletion_key(employee_id))
+                    token = await pipe.get(_deletion_key(employee_id))
+                    # If there is none, nothing was deleted: the token outlives every turn.
+                    if token is not None and _text(token) != begun.token:
+                        return False
+                    pipe.multi()  # type: ignore[no-untyped-call]
+                pipe.set(key, data.model_dump_json(), ex=self.ttl)
+                pipe.sadd(index, key)
+                pipe.expire(index, self.ttl + self.INDEX_GRACE_SECONDS)
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue
+                return True
+        raise WatchError("memories are being deleted too often")
 
     async def get(self, employee_id: int, session_id: UUID, turn: int) -> Snapshot | None:
         data = await self.redis.get(_key(employee_id, session_id, turn))

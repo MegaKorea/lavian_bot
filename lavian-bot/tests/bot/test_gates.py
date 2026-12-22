@@ -79,8 +79,10 @@ async def test_command_registry_knows_all_roles(adapter):
     registry = adapter.container.registry
     assert all(registry.knows(cmd) for cmd in (*COMMANDS, "start", "help", "new"))
     assert not registry.knows("bogus")
-    assert {info.name for info in registry.visible_for(ACTIVE)} == {"start", "help", "new"}
-    assert len(registry.visible_for(replace(ACTIVE, role=Role.ADMIN))) == len(COMMANDS) + 3
+    everyone = {"start", "help", "new", "lang", "memory", "forget"}
+    assert {info.name for info in registry.visible_for(ACTIVE)} == everyone
+    admin = replace(ACTIVE, role=Role.ADMIN)
+    assert len(registry.visible_for(admin)) == len(COMMANDS) + len(everyone)
 
 
 @pytest.mark.parametrize(

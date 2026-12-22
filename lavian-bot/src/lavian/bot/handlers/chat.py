@@ -32,6 +32,7 @@ from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
 from lavian.memory.long_term.sensitive import contains_sensitive, is_do_not_remember
+from lavian.memory.long_term.snapshots import DeletionMark
 from lavian.memory.short_term import Session
 
 ORDER = 20
@@ -57,6 +58,8 @@ class _Turn:
     lang: Lang
     started: float
     first_action_ms: int
+    # Tells whether the employee deleted memories while this turn waited or was answered.
+    deletion_mark: DeletionMark
     # What a "don't remember this" message is told about the turn before it.
     forget_notice: str | None = None
     # Set before sending: from then on a part of the answer may have been delivered.
@@ -77,6 +80,9 @@ class ChatHandler:
         principal: Principal = data["principal"]
         if principal.employee_id is None:
             return
+        # Before waiting for the lock: a deletion must also cover the messages that wait. Without
+        # the mark the message is not processed, just as without the lock.
+        mark = await self._services.snapshots.read_deletion_mark(principal.employee_id)
         async with typing_loop(context.bot, message.chat_id):
             turn = _Turn(
                 message=message,
@@ -86,6 +92,7 @@ class ChatHandler:
                 lang=data["lang"],
                 started=started,
                 first_action_ms=_ms_since(started),
+                deletion_mark=mark,
             )
             try:
                 async with self._services.user_lock.acquire(turn.employee_id):
@@ -200,12 +207,18 @@ class ChatHandler:
         )
         # The snapshot is stored under the lock: a "don't remember this" right after this message
         # must find it.
-        if remember and await self._after_reply(
-            turn,
-            "snapshot",
-            services.snapshots.put(employee_id, session_id, number, text, reply.text),
-        ):
-            turn.extraction = (session_id, number)
+        if remember:
+            stored = await self._after_reply(
+                turn,
+                "snapshot",
+                services.snapshots.put(
+                    employee_id, session_id, number, text, reply.text, begun=turn.deletion_mark
+                ),
+            )
+            if stored:
+                turn.extraction = (session_id, number)
+            elif stored is False:
+                log.info("chat.not_remembered", employee_id=employee_id, reason="deletion")
 
     async def _forget_previous(self, turn: _Turn, session: Session) -> None:
         services = self._services
@@ -241,10 +254,10 @@ class ChatHandler:
         parts = [part for part in (greeting, text, notice) if part]
         await send_text(context.bot, turn.message.chat_id, "\n\n".join(parts))
 
-    async def _after_reply(self, turn: _Turn, step: str, action: Awaitable[object]) -> bool:
-        """Run a step that must not disturb the delivered answer; False if it failed."""
+    async def _after_reply[T](self, turn: _Turn, step: str, action: Awaitable[T]) -> T | None:
+        """Run a step that must not disturb the delivered answer; None if it failed."""
         try:
-            await action
+            return await action
         except Exception as exc:
             log.warning(
                 "chat.after_reply_failed",
@@ -252,8 +265,7 @@ class ChatHandler:
                 reason=step,
                 error_type=type(exc).__name__,
             )
-            return False
-        return True
+            return None
 
     async def _enqueue(self, employee_id: int, session_id: UUID, turn: int) -> None:
         """Ask for the extraction. If this fails, the turn is not remembered."""
