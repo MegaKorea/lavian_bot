@@ -11,3 +11,4 @@
 | [05 · /new và polling TASK-001-16](05-basic-commands-16.md) | Claude Code | Review vòng 2 APPROVED, chuyển `reviewed`, đã mở PR. Chưa thử Telegram thật. |
 | [06 · Tám task còn lại và validate](06-remaining-tasks.md) | Claude Code | 12–15, 17, 18, 22, 23 review APPROVED. 03, 04, 05, 08, 09, 24 `done`. Lỗ hổng AC-13 sửa ở phiên 07. |
 | [07 · Xoá bộ nhớ và lượt đang xử lý TASK-001-26](07-deletion-race-26.md) | Claude Code | Đóng lỗ hổng AC-13, review APPROVED, chuyển `reviewed`. |
+| [08 · Validate và Docker Compose trên CI](08-validate-compose.md) | Claude Code | 01, 02, 12–15, 18, 19, 22, 26 `done`. Mở PR #16, thêm job CI `compose`. |
