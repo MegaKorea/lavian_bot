@@ -9,6 +9,7 @@ MSG_BLOCKED = "blocked"
 MSG_RATE_LIMITED = "rate_limited"
 MSG_UNSUPPORTED = "unsupported"
 MSG_TOO_LONG = "too_long"
+MSG_AI_BUSY = "ai_busy"
 
 
 async def reply_fixed(

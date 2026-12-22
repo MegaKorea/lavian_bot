@@ -1,53 +1,65 @@
 """Plain-text delivery and cancellable typing indicators."""
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 import structlog
 from telegram import Bot
 from telegram.constants import ChatAction, MessageLimit
-from telegram.error import TelegramError
 
 TYPING_INTERVAL = 4.0
+# Where a message may be cut, best first: after a line, a sentence, a word.
+_BREAKS = (re.compile(r"\n"), re.compile(r"[.!?…]\s"), re.compile(r"\s"))
 log = structlog.get_logger()
 
 
 def split_message(text: str, limit: int = MessageLimit.MAX_TEXT_LENGTH) -> list[str]:
-    """Prefer complete lines and preserve every character, including newlines."""
+    """Cut after a line, else a sentence, else a word, and preserve every character.
+
+    The limit counts UTF-16 units, as Telegram does.
+    """
     if limit < 1:
         raise ValueError("limit must be positive")
     chunks: list[str] = []
     start = 0
     while start < len(text):
         end = start
-        last_line = start
         units = 0
         while end < len(text):
             units += 2 if ord(text[end]) > 0xFFFF else 1
             if units > limit:
                 break
-            if text[end] == "\n":
-                last_line = end + 1
             end += 1
         if end == start:
             raise ValueError("limit too small for a Unicode character")
-        if end < len(text) and last_line > start:
-            end = last_line
+        if end < len(text):
+            end = _last_break(text, start, end)
         chunks.append(text[start:end])
         start = end
     return chunks
 
 
+def _last_break(text: str, start: int, end: int) -> int:
+    for pattern in _BREAKS:
+        cuts = [match.end() for match in pattern.finditer(text, start, end)]
+        if cuts:
+            return cuts[-1]
+    return end
+
+
 async def send_text(bot: Bot, chat_id: int, text: str) -> None:
     for chunk in split_message(text):
+        if not chunk.strip():
+            continue  # Telegram refuses blank messages, which would lose the remaining chunks.
         await bot.send_message(chat_id=chat_id, text=chunk, parse_mode=None)
 
 
 async def _typing(bot: Bot, chat_id: int) -> None:
     try:
         await bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
-    except TelegramError as exc:
+    except Exception as exc:  # The indicator is optional; the reply is not.
         log.warning("bot.typing_failed", error_type=type(exc).__name__)
 
 
@@ -55,14 +67,15 @@ async def _typing(bot: Bot, chat_id: int) -> None:
 async def typing_loop(bot: Bot, chat_id: int) -> AsyncIterator[None]:
     async def repeat() -> None:
         while True:
-            await asyncio.sleep(TYPING_INTERVAL)
             await _typing(bot, chat_id)
+            await asyncio.sleep(TYPING_INTERVAL)
 
-    await _typing(bot, chat_id)
     task = asyncio.create_task(repeat())
     try:
+        # Let the first request start now, but do not make the block wait for a slow answer.
+        await asyncio.sleep(0)
         yield
     finally:
         task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        # Unlike `await task`, this raises only when our own caller is cancelled.
+        await asyncio.wait({task})

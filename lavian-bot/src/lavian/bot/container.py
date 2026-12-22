@@ -12,6 +12,7 @@ from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDe
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.identity.service import IdentityService
 from lavian.identity.types import PendingAccount
+from lavian.memory.long_term.enqueue import ExtractionQueue
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
     ExtractionSnapshotStore,
@@ -41,8 +42,10 @@ class Container:
     pending_forget: PendingForgetStore
     registry: CommandRegistry = field(default_factory=CommandRegistry)
     on_pending_registered: list[PendingHook] = field(default_factory=list)
+    # TASK-001-11 fills these in. The two typed `object` get their own type from
+    # TASK-001-25 (AgentRunner) and TASK-001-24 (PreviousTurnForgetter).
+    extraction_queue: ExtractionQueue | None = None
     agent_runner: object | None = None
-    extraction_queue: object | None = None
     previous_turn_forgetter: object | None = None
 
     async def close(self) -> None:

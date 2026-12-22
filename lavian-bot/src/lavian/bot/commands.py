@@ -9,6 +9,9 @@ from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal, Role
 
+# From the least to the most privileged, to compare a role with a command's `min_role`.
+ROLE_ORDER = (Role.EMPLOYEE, Role.MANAGER, Role.DIRECTOR, Role.ADMIN)
+
 type BotApplication = Application[Any, Any, Any, Any, Any, Any]
 type Handler = Callable[[Update, ContextTypes.DEFAULT_TYPE], Coroutine[Any, Any, None]]
 
@@ -33,11 +36,11 @@ class CommandRegistry:
         return name in self.commands
 
     def visible_for(self, principal: Principal) -> list[CommandInfo]:
+        rank = ROLE_ORDER.index(principal.role)
         return [
             info
             for info in self.commands.values()
-            if info.min_role in (None, Role.EMPLOYEE, principal.role)
-            or principal.role == Role.ADMIN
+            if info.min_role is None or ROLE_ORDER.index(info.min_role) <= rank
         ]
 
     def render(self, principal: Principal, lang: Lang, *, unknown: bool = False) -> str:

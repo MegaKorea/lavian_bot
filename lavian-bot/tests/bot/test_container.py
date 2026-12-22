@@ -6,9 +6,49 @@ import pytest
 from telegram.ext import AIORateLimiter
 
 from lavian.bot.app import build_application
+from lavian.bot.commands import CommandRegistry
 from lavian.bot.container import build_container
+from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDeduper, UserLock
 from lavian.db.models import MemoryCategory, MemoryItem
-from lavian.memory.long_term.snapshots import MemoryLockTimeout
+from lavian.identity.service import IdentityService
+from lavian.memory.long_term.service import MemoryService
+from lavian.memory.long_term.snapshots import (
+    ExtractionSnapshotStore,
+    MemoryLockTimeout,
+    MemoryWriteLock,
+    PendingForgetStore,
+)
+from lavian.memory.short_term import SessionStore
+
+
+async def test_container_wires_every_service(settings, fake_redis):
+    services = build_container(settings, redis=fake_redis)
+    try:
+        assert services.settings is settings
+        for name, service_type in {
+            "identity": IdentityService,
+            "sessions": SessionStore,
+            "deduper": UpdateDeduper,
+            "start_limiter": StartLimiter,
+            "rate_limiter": RateLimiter,
+            "anon_throttle": AnonThrottle,
+            "user_lock": UserLock,
+            "memory": MemoryService,
+            "snapshots": ExtractionSnapshotStore,
+            "memory_lock": MemoryWriteLock,
+            "pending_forget": PendingForgetStore,
+            "registry": CommandRegistry,
+        }.items():
+            assert isinstance(getattr(services, name), service_type), name
+        # Blocking somebody must end their session.
+        assert services.identity.on_status_changed == services.sessions.reset
+        assert services.on_pending_registered == []
+        # Left to TASK-001-11.
+        assert services.agent_runner is None
+        assert services.extraction_queue is None
+        assert services.previous_turn_forgetter is None
+    finally:
+        await services.close()
 
 
 async def test_application_lifecycle(settings, fake_redis, monkeypatch):
@@ -22,6 +62,40 @@ async def test_application_lifecycle(settings, fake_redis, monkeypatch):
     await app.post_init(app)
     bootstrap.assert_awaited_once_with([11])
     await app.post_shutdown(app)
+
+
+async def test_failed_bootstrap_stops_startup(settings, fake_redis, monkeypatch):
+    services = build_container(settings, redis=fake_redis)
+    bootstrap = AsyncMock(side_effect=RuntimeError("broken"))
+    monkeypatch.setattr(services.identity, "bootstrap_admins", bootstrap)
+    app = build_application(services)
+    with pytest.raises(RuntimeError, match="broken"):
+        await app.post_init(app)
+    await services.close()
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("broken")])
+async def test_shutdown_closes_redis_and_engine(settings, fake_redis, error):
+    services = build_container(settings, redis=fake_redis)
+    app = build_application(services)
+    services.redis, services.engine = AsyncMock(), AsyncMock()
+    services.redis.aclose.side_effect = error
+    if error:
+        with pytest.raises(RuntimeError):
+            await app.post_shutdown(app)
+    else:
+        await app.post_shutdown(app)
+    services.redis.aclose.assert_awaited_once()
+    services.engine.dispose.assert_awaited_once()
+
+
+async def test_containers_share_no_state_and_close_twice(settings, fake_redis):
+    first, second = (build_container(settings, redis=fake_redis) for _ in range(2))
+    first.on_pending_registered.append(AsyncMock())
+    first.registry.add("hello", "cmd.help.desc")
+    assert second.on_pending_registered == [] and not second.registry.knows("hello")
+    for services in (first, first, second):
+        await services.close()
 
 
 async def test_snapshot_index_and_forget_ids_are_scoped(settings, fake_redis):
