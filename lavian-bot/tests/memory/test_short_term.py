@@ -19,6 +19,7 @@ from tests.conftest import FrozenClock, LogCapture
 ALICE = 1
 BOB = 2
 KEY = "sess:1"
+MARKER = "sessnew:1"
 TTL = 30 * 60
 
 
@@ -358,6 +359,89 @@ async def test_session_expiring_during_update_is_not_revived_without_expiry(
     await store.set_reply_language(ALICE, Lang.EN)
     assert read_before_expiry
     assert not await fake_redis.exists(KEY)
+
+
+async def test_ac7_message_older_than_the_reset_changes_nothing(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    await store.append(ALICE, "user", "cũ", message_id=8)
+    await store.reset(ALICE, message_id=10)
+    late = await store.append(ALICE, "user", "muộn", message_id=9)
+    assert (late.superseded, late.turn, contents(late)) == (True, 1, ["muộn"])
+    assert not await fake_redis.exists(KEY)
+
+    current = await store.append(ALICE, "user", "mới", message_id=11)
+    assert (current.superseded, current.turn, contents(current)) == (False, 1, ["mới"])
+    assert current.session_id != late.session_id
+    raw = await fake_redis.get(KEY)
+    assert (await store.append(ALICE, "user", "muộn", message_id=9)).superseded
+    assert (await store.append(ALICE, "assistant", "đáp muộn", message_id=9)).superseded
+    language = await store.set_reply_language(ALICE, Lang.EN, message_id=9)
+    assert (language.superseded, language.reply_language) == (True, Lang.EN)
+    assert await fake_redis.get(KEY) == raw
+    assert "superseded" not in str(raw)
+
+
+async def test_ac7_marker_is_per_employee_and_optional(store: SessionStore) -> None:
+    await store.reset(ALICE, message_id=10)
+    assert not (await store.append(BOB, "user", "chào", message_id=1)).superseded
+    assert not (await store.append(ALICE, "user", "chào")).superseded
+
+
+async def test_ac7_older_reset_neither_lowers_the_marker_nor_ends_the_session(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    await store.reset(ALICE, message_id=10)
+    session = await store.append(ALICE, "user", "mới", message_id=11)
+    await store.reset(ALICE, message_id=5)
+    assert await store.load(ALICE) == session
+    assert (await store.append(ALICE, "user", "muộn", message_id=9)).superseded
+
+    # A block has no message; it ends the session and leaves the marker.
+    await store.reset(ALICE)
+    assert not await fake_redis.exists(KEY)
+    assert await fake_redis.get(MARKER) == "10"
+
+
+async def test_ac7_marker_outlives_the_longest_wait(
+    fake_redis: FakeAsyncRedis, settings: Settings
+) -> None:
+    settings = settings.model_copy(
+        update={"session_idle_timeout_minutes": 1, "user_lock_wait_seconds": 100}
+    )
+    store = SessionStore(fake_redis, settings)
+    await store.reset(ALICE, message_id=10)
+    assert await fake_redis.ttl(MARKER) == 160
+    await expire(fake_redis, MARKER)
+    assert not (await store.append(ALICE, "user", "chào", message_id=9)).superseded
+
+
+async def test_ac7_reset_between_read_and_write_of_an_older_message(
+    store: SessionStore, fake_redis: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a session, only the marker shows that a reset came in between."""
+    execute = Pipeline.execute
+    interrupted = False
+
+    async def execute_after_reset(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            await store.reset(ALICE, message_id=10)
+        return await execute(self, *args, **kwargs)
+
+    monkeypatch.setattr(Pipeline, "execute", execute_after_reset)
+    assert (await store.append(ALICE, "user", "muộn", message_id=9)).superseded
+    assert interrupted
+    assert not await fake_redis.exists(KEY)
+
+
+async def test_ac7_concurrent_resets_keep_the_highest_marker(
+    store: SessionStore, fake_redis: FakeAsyncRedis, conflicts: list[WatchError]
+) -> None:
+    await asyncio.gather(*(store.reset(ALICE, message_id=n) for n in (3, 9, 5)))
+    assert conflicts
+    assert await fake_redis.get(MARKER) == "9"
 
 
 SECRET = "noi-dung-bi-mat"

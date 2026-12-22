@@ -13,6 +13,7 @@ MSG_AI_BUSY = "ai_busy"
 MSG_BUSY_PREVIOUS = "busy_previous"
 MSG_DONT_REMEMBER_ACK = "dont_remember_ack"
 MSG_DONT_REMEMBER_RETRY = "dont_remember_retry"
+MSG_NEW_DONE = "new.done"
 
 
 async def reply_fixed(

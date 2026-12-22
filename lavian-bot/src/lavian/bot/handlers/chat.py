@@ -140,11 +140,14 @@ class ChatHandler:
             turn.forget_notice = MSG_DONT_REMEMBER_RETRY
 
         # Before anything that can fail for long, so that the message is not lost (AC-17).
-        session = await services.sessions.append(employee_id, "user", text)
+        message_id = turn.message.message_id
+        session = await services.sessions.append(employee_id, "user", text, message_id=message_id)
         session_id, number = session.session_id, session.turn
         requested_language = detect_language_request(text)
         if requested_language is not None:
-            await services.sessions.set_reply_language(employee_id, requested_language)
+            await services.sessions.set_reply_language(
+                employee_id, requested_language, message_id=message_id
+            )
             session = session.model_copy(update={"reply_language": requested_language})
         injection_suspected = looks_like_injection(text)
         remember = not (
@@ -155,7 +158,9 @@ class ChatHandler:
         )
         if do_not_remember:
             await self._forget_previous(turn, session)
-            session = await services.sessions.load(employee_id)
+            # A message sent before `/new` must not see the conversation that began after it.
+            if not session.superseded:
+                session = await services.sessions.load(employee_id)
         if not turn.principal.welcomed:
             # The gates read the profile before this message had the lock, so the message before
             # it may have been greeted since.
@@ -189,7 +194,9 @@ class ChatHandler:
             await self._after_reply(turn, "welcomed", services.identity.mark_welcomed(employee_id))
         # Without the greeting and the notice, which the model would imitate in later turns.
         await self._after_reply(
-            turn, "session", services.sessions.append(employee_id, "assistant", reply.text)
+            turn,
+            "session",
+            services.sessions.append(employee_id, "assistant", reply.text, message_id=message_id),
         )
         # The snapshot is stored under the lock: a "don't remember this" right after this message
         # must find it.

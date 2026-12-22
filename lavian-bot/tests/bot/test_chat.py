@@ -269,6 +269,101 @@ async def test_ac6_second_question_sees_first_in_history(chat):
     assert (session.session_id, [m.turn for m in session.messages]) == (session_id, [1, 1, 2, 2])
 
 
+async def test_ac7_question_after_new_does_not_see_the_old_conversation(chat):
+    await chat.say(MARK)
+    assert await chat.say("/new") == [t("new.done", Lang.VI)]
+    await chat.say("the second one?")
+    assert MARK not in chat.prompt()
+
+
+async def test_ac7_answer_finished_after_new_is_not_in_the_new_conversation(chat):
+    hold = chat.llm.hold()
+    question = chat.start(MARK)
+    await eventually(lambda: chat.llm.calls)
+    await chat.say("/new")
+    hold.set()
+    await question
+    assert await chat.contents() == []
+
+
+OLD_A, OLD_B = "OldQuestionA", "OldQuestionB"
+
+
+async def test_ac7_question_waiting_during_new_stays_out_of_the_new_conversation(chat):
+    hold = chat.llm.hold()
+    first = chat.start(OLD_A)
+    await eventually(lambda: chat.llm.calls)
+    waiting = chat.start(OLD_B)
+    await eventually(lambda: chat.redis.exists("lockq:7"))
+    await chat.say("/new")
+    hold.set()
+    await asyncio.gather(first, waiting)
+
+    # Both are answered, and remembered like the first turn of a conversation (AC-10).
+    assert chat.bot.texts == [t("new.done", Lang.VI), "answer 1", "answer 2"]
+    assert OLD_A not in chat.prompt() and OLD_B in chat.prompt()
+    assert await chat.contents() == []
+    remembered = [await chat.container.snapshots.get(*args) for args in chat.queue.calls]
+    assert [snapshot.user_text for snapshot in remembered] == [OLD_A, OLD_B]
+
+    await chat.say("new question")
+    assert [m.content for m in chat.llm.calls[-1].messages[1:]] == ["new question"]
+    assert await chat.contents() == ["new question", "answer 3"]
+
+
+@pytest.mark.parametrize("new_first", [False, True])
+async def test_ac7_question_and_new_processed_at_once(chat, new_first):
+    question, new = chat.update(USER, OLD_A), chat.update(USER, "/new")
+    updates = [new, question] if new_first else [question, new]
+    await asyncio.gather(*(chat.app.process_update(update) for update in updates))
+    assert sorted(chat.bot.texts) == sorted(["answer 1", t("new.done", Lang.VI)])
+    assert await chat.contents() == []
+    await chat.say("new question")
+    assert OLD_A not in chat.prompt()
+
+
+async def test_ac7_late_question_leaves_the_new_conversation_alone(chat):
+    late = chat.update(USER, f"{OLD_A}, answer in English pls")
+    await chat.say("/new")
+    await chat.say("new question")
+    before = await chat.session()
+    await chat.app.process_update(late)
+    assert chat.bot.texts[-1] == "answer 2"
+    # It is answered in the language it asks for, and without what was said after `/new`.
+    assert "session_language: en" in chat.prompt()
+    assert "new question" not in chat.prompt()
+    assert await chat.session() == before
+    await chat.say("next")
+    assert OLD_A not in chat.prompt() and "session_language: en" not in chat.prompt()
+
+
+async def test_ac7_late_forget_request_leaves_the_new_conversation_alone(chat):
+    late = chat.update(USER, FORGET)
+    await chat.say("/new")
+    await chat.say("new question")
+    before = await chat.session()
+    await chat.app.process_update(late)
+    assert chat.bot.texts[-1] == f"answer 2\n\n{ACK}"
+    assert "new question" not in chat.prompt()
+    assert await chat.session() == before
+    # Requests to forget cancel everything that is not extracted yet, as in any other turn.
+    assert await chat.snapshot_keys() == []
+
+
+async def test_ac7_answer_does_not_enter_a_newer_conversation(chat):
+    """The question was stored before `/new`; only a lost lock lets the next one overtake it."""
+    hold = chat.llm.hold()
+    question = chat.start(OLD_A)
+    await eventually(lambda: chat.llm.calls)
+    await chat.say("/new")
+    await chat.redis.delete("lock:user:7")
+    await chat.say("new question")
+    hold.set()
+    await question
+    assert chat.bot.texts[-1] == "answer 1"
+    assert await chat.contents() == ["new question", "answer 2"]
+
+
 async def test_ac6_waiting_question_sees_the_answer_before_it(chat):
     hold = chat.llm.hold()
     first = chat.start("một")
@@ -916,10 +1011,10 @@ async def test_failure_after_the_answer_is_only_logged(chat, monkeypatch, log_ca
     if step == "session":
         append = chat.container.sessions.append
 
-        async def fail_for_reply(employee_id, role, content):
+        async def fail_for_reply(employee_id, role, content, **options):
             if role == "assistant":
                 raise error
-            return await append(employee_id, role, content)
+            return await append(employee_id, role, content, **options)
 
         monkeypatch.setattr(chat.container.sessions, "append", fail_for_reply)
     else:
