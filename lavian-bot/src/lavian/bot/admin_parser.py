@@ -1,4 +1,6 @@
-from lavian.identity.types import Role
+"""Strict parsers for the arguments of the admin commands. Wrong syntax raises ``ValueError``."""
+
+from lavian.identity.types import DEPARTMENT_LIMIT, NAME_LIMIT, Role, clean_text
 
 
 def telegram_id(value: str) -> int:
@@ -8,21 +10,32 @@ def telegram_id(value: str) -> int:
     return int(value)
 
 
-def parse_profile_field(args: str) -> tuple[int, str]:
+def _field(value: str, limit: int) -> str:
+    """Return the cleaned value, measured the same way as in `IdentityService`."""
+    text = clean_text(value)
+    if not 1 <= len(text) <= limit:
+        raise ValueError("invalid profile field")
+    return text
+
+
+def parse_setname(args: str) -> tuple[int, str]:
     uid, name = args.split(";")
-    if not name.strip():
-        raise ValueError("missing profile field")
-    return telegram_id(uid), name.strip()
+    return telegram_id(uid), _field(name, NAME_LIMIT)
 
 
-parse_setname = parse_profile_field
+def parse_setdept(args: str) -> tuple[int, str]:
+    uid, department = args.split(";")
+    return telegram_id(uid), _field(department, DEPARTMENT_LIMIT)
 
 
 def parse_approval(args: str) -> tuple[int, str, str, Role]:
-    uid, name, department, role = (part.strip() for part in args.split(";"))
-    if not name or not department:
-        raise ValueError("missing profile fields")
-    return telegram_id(uid), name, department, Role(role)
+    uid, name, department, role = args.split(";")
+    return (
+        telegram_id(uid),
+        _field(name, NAME_LIMIT),
+        _field(department, DEPARTMENT_LIMIT),
+        Role(role.strip()),
+    )
 
 
 def parse_role(args: str) -> tuple[int, Role]:

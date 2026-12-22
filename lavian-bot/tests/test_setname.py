@@ -85,6 +85,23 @@ async def test_ac29_setname_reflected_in_whois(commands, fake_redis, log_capture
 
 
 @pytest.mark.db
+async def test_ac29_setname_not_logged(commands, log_capture):
+    reply = commands.reply
+    for args, answer in [
+        (
+            "22; SecretName",
+            t("admin.setname.done", Lang.VI, telegram_id=22, full_name="SecretName"),
+        ),
+        ("22; SecretName; X", t("admin.setname.usage", Lang.VI)),
+        ("22; SecretName" + "x" * 128, t("admin.setname.usage", Lang.VI)),
+        ("44; SecretName", t("admin.error.not_found", Lang.VI)),
+    ]:
+        assert await reply(ADMIN, "setname", args) == answer
+    assert "admin.set_full_name" in log_capture.text
+    assert "SecretName" not in log_capture.text
+
+
+@pytest.mark.db
 async def test_ac29_setname_invalid_input_shows_usage(commands):
     reply = commands.reply
     for args in ["22", "22;  ", "22;\u200b", "22; A; B", "abc; A", "22;" + "a" * 129]:
