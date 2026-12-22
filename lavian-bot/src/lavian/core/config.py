@@ -58,6 +58,10 @@ class Settings(LogSettings):
     telegram_webhook_url: str | None = None
     admin_telegram_ids: Annotated[list[TelegramId], NoDecode] = Field(default_factory=list)
 
+    # Where `lavian api` listens
+    api_host: str = "127.0.0.1"
+    api_port: int = Field(default=8000, ge=1, le=65535)
+
     # Infrastructure. The URLs may contain passwords.
     database_url: SecretStr
     redis_url: SecretStr
