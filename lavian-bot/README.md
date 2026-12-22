@@ -76,7 +76,23 @@ _Chưa có — TASK-001-14._
 
 ## Chạy worker
 
-_Chưa có — TASK-001-19._
+Worker trích xuất bộ nhớ dài hạn sau mỗi lượt chat và xoá bộ nhớ của tài khoản bị khoá quá
+`MEMORY_RETENTION_BLOCKED_DAYS` ngày (03:00 hằng ngày theo `TIMEZONE`). Cần PostgreSQL đã chạy migration, Redis và
+các biến `LLM_*` trong `.env`. `MEMORY_EXTRACT_TIMEOUT_SECONDS` phải nhỏ hơn 60.
+
+```powershell
+uv run lavian worker
+```
+
+Tham số thêm được chuyển cho `celery worker`, trừ `-l`: mức log lấy từ `LOG_LEVEL`. Trên Windows, worker tự dùng
+`--pool=solo` (mỗi lúc một task) và không nhận `-B`, nên lịch dọn dữ liệu chạy ở một tiến trình riêng:
+
+```powershell
+uv run celery -A lavian.worker.celery_app beat -s "$env:TEMP\lavian-beat"
+```
+
+Trên Linux khi phát triển, có thể chạy cả hai trong một lệnh: `uv run lavian worker -B -s /tmp/lavian-beat`.
+Chỉ chạy một beat cho mỗi môi trường.
 
 ## Chạy kiểm thử nghiệm thu
 

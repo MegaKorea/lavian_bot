@@ -1,0 +1,100 @@
+"""The chat handler with PostgreSQL behind it (AC-2, AC-10, AC-11, AC-14)."""
+
+import asyncio
+
+import pytest
+
+from lavian.core import clock
+from lavian.db.models import Employee, EmployeeStatus
+from lavian.i18n.translate import t, welcome_text
+from lavian.i18n.types import Lang
+from lavian.memory.long_term.forget import PreviousTurnForgetter
+from lavian.memory.long_term.service import MemoryService
+from lavian.memory.long_term.types import LocalizedText, MemoryCategory, MemoryOp, SourceRef
+from tests.bot.fakes import USER
+from tests.bot.test_chat import DB_ERROR, OTHER, Chat
+
+pytestmark = pytest.mark.db
+
+FORGET = "đừng nhớ điều này nhé"
+
+
+@pytest.fixture
+async def chat(settings, fake_redis):
+    harness = Chat(settings, fake_redis)
+    async with harness.app:
+        yield harness
+    await harness.container.close()
+
+
+@pytest.fixture
+async def memory(chat, db_session_factory, settings):
+    """Give the harness the real memory service and existing employees 7 and 8."""
+    async with db_session_factory.begin() as session:
+        session.add_all(
+            Employee(id=uid, telegram_user_id=user.id, status=EmployeeStatus.ACTIVE)
+            for uid, user in ((7, USER), (8, OTHER))
+        )
+    chat.memory = MemoryService(db_session_factory, settings)
+    services = chat.container
+    services.previous_turn_forgetter = PreviousTurnForgetter(
+        services.sessions,
+        services.snapshots,
+        chat.memory,
+        services.memory_lock,
+        services.pending_forget,
+    )
+    chat.use_tools(None)
+    return chat.memory
+
+
+async def remember(memory, owner, word, session_id, turn=1):
+    op = MemoryOp(
+        op="add",
+        id=None,
+        content=LocalizedText(f"Câu {word}.", f"Sentence {word}.", f"Kalimat {word}."),
+        category=MemoryCategory.WORK,
+    )
+    result = await memory.apply_ops(owner, [op], SourceRef(session_id, turn, clock.now()))
+    assert result.added == 1
+
+
+async def test_ac2_new_employee_is_greeted_once(chat, identity):
+    await identity.bootstrap_admins([USER.id])
+    chat.container.identity = identity
+    hold = chat.llm.hold()
+    first, second = chat.start("một"), chat.start("hai")
+    await asyncio.sleep(0.3)
+    hold.set()
+    await asyncio.gather(first, second)
+    await chat.say("ba")
+    greeting = welcome_text(None, Lang.VI)
+    assert [text.startswith(greeting) for text in chat.bot.texts].count(True) == 1
+    assert (await identity.get_principal(USER.id)).welcomed
+
+
+async def test_ac14_forget_through_the_handler(chat, memory):
+    await chat.say("một")
+    session_id = (await chat.session()).session_id
+    await remember(memory, 7, "một", session_id)
+
+    async def fail(*_):
+        raise DB_ERROR
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(memory, "delete_by_source", fail)
+        (reply,) = await chat.say(FORGET)
+    assert reply == f"{t('ai_busy', Lang.VI)}\n\n{t('dont_remember_retry', Lang.VI)}"
+    assert (await memory.list(7))[1] == 1
+    # The failed target is still recorded, so the next request deletes it before the ACK.
+    (reply,) = await chat.say(FORGET)
+    assert reply.endswith(t("dont_remember_ack", Lang.VI))
+    assert (await memory.list(7))[1] == 0
+
+
+async def test_ac11_prompt_holds_only_the_memories_of_the_sender(chat, memory):
+    session_id = (await chat.session()).session_id
+    await remember(memory, 7, "MineMarker", session_id)
+    await remember(memory, 8, "OtherMarker", session_id)
+    await chat.say("một")
+    assert "MineMarker" in chat.prompt() and "OtherMarker" not in chat.prompt()

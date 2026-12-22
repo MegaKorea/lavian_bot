@@ -22,8 +22,14 @@ from lavian.core import clock
 from lavian.i18n.types import Lang
 from lavian.llm.fake import FakeLLMGateway
 from lavian.llm.gateway import LLMUnavailable
+from lavian.memory.long_term import extraction as extraction_module
 from lavian.memory.long_term import service as service_module
-from lavian.memory.long_term.extraction import ITEMS_PAGE_SIZE, SYSTEM_PROMPT, MemoryExtractor
+from lavian.memory.long_term.extraction import (
+    ITEMS_PAGE_SIZE,
+    SYSTEM_PROMPT,
+    WRITE_TIMEOUT_SECONDS,
+    MemoryExtractor,
+)
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
     ExtractionSnapshotStore,
@@ -563,6 +569,75 @@ async def test_cancelled_extraction_can_be_retried(env, monkeypatch, stage):
     assert not await env.redis.exists("memlock:1")
     assert await env.has_snapshot()
     assert await env.extract(op_add()) == "done"
+
+
+def test_write_timeout_leaves_time_to_roll_back_before_the_lock_expires():
+    assert 0 < WRITE_TIMEOUT_SECONDS <= MemoryWriteLock.TTL_SECONDS - 10
+
+
+async def test_ac13_stalled_write_is_rolled_back_before_the_lock_is_released(env, monkeypatch):
+    events = []
+
+    class Transaction:
+        """Stands for the session as well as for its transaction."""
+
+        def begin(self):
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, error_type, error, traceback):
+            # Entered twice, as session and as transaction: the first exit is the transaction's.
+            await asyncio.sleep(0)
+            events.append((error_type, await env.redis.exists("memlock:1")))
+
+    async def stall(*args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(extraction_module, "WRITE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(env.memory, "_sessions", Transaction)
+    with monkeypatch.context() as patch:
+        patch.setattr(env.repository, "add", stall)
+        with pytest.raises(TimeoutError) as error:
+            await env.run(op_add())
+    assert not isinstance(error.value, MemoryLockTimeout)
+    # The first session only read the existing items.
+    assert events == [(None, 0), *[(asyncio.CancelledError, 1)] * 2]
+    assert not await env.redis.exists("memlock:1")
+    assert await env.has_snapshot()
+
+    # The user asks to forget before the retry.
+    async with env.lock(1):
+        await env.snapshots.delete_all(1)
+    assert await env.extract() == "expired"
+    assert env.repository.of(1) == {}
+
+
+async def test_ac13_stall_after_the_write_does_not_outlive_a_forget(env, monkeypatch):
+    async def stall(*args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(extraction_module, "WRITE_TIMEOUT_SECONDS", 0.05)
+    with monkeypatch.context() as patch:
+        patch.setattr(env.snapshots, "delete", stall)
+        with pytest.raises(TimeoutError):
+            await env.run(op_add())
+    assert len(env.repository.of(1)) == 1
+    async with env.lock(1):
+        await env.snapshots.delete_all(1)
+        env.repository.of(1).clear()
+    assert await env.extract() == "expired"
+    assert env.repository.of(1) == {}
+
+
+async def test_waiting_for_the_lock_does_not_use_up_the_write_timeout(env, monkeypatch):
+    monkeypatch.setattr(extraction_module, "WRITE_TIMEOUT_SECONDS", 0.2)
+    async with env.lock(1):
+        extraction = asyncio.create_task(env.run(op_add()))
+        await asyncio.sleep(0.4)
+        assert not extraction.done()
+    assert await extraction == "done"
 
 
 # --- Concurrency ------------------------------------------------------------------------

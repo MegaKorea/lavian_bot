@@ -6,13 +6,16 @@ from dataclasses import dataclass, field
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from lavian.agent.runner import AgentRunner
 from lavian.bot.commands import CommandRegistry
 from lavian.core.config import Settings
 from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDeduper, UserLock
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.identity.service import IdentityService
 from lavian.identity.types import PendingAccount
+from lavian.llm.litellm_gateway import LiteLLMGateway
 from lavian.memory.long_term.enqueue import ExtractionQueue
+from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
     ExtractionSnapshotStore,
@@ -20,6 +23,7 @@ from lavian.memory.long_term.snapshots import (
     PendingForgetStore,
 )
 from lavian.memory.short_term import SessionStore
+from lavian.worker.queue import CeleryExtractionQueue
 
 type PendingHook = Callable[[PendingAccount], Awaitable[None]]
 
@@ -40,13 +44,11 @@ class Container:
     snapshots: ExtractionSnapshotStore
     memory_lock: MemoryWriteLock
     pending_forget: PendingForgetStore
+    agent_runner: AgentRunner
+    previous_turn_forgetter: PreviousTurnForgetter
+    extraction_queue: ExtractionQueue
     registry: CommandRegistry = field(default_factory=CommandRegistry)
     on_pending_registered: list[PendingHook] = field(default_factory=list)
-    # TASK-001-11 fills these in. The two typed `object` get their own type from
-    # TASK-001-25 (AgentRunner) and TASK-001-24 (PreviousTurnForgetter).
-    extraction_queue: ExtractionQueue | None = None
-    agent_runner: object | None = None
-    previous_turn_forgetter: object | None = None
 
     async def close(self) -> None:
         try:
@@ -58,12 +60,19 @@ class Container:
 def build_container(
     settings: Settings, *, redis: Redis | None = None, engine: AsyncEngine | None = None
 ) -> Container:
+    # Imported here so that the Telegram adapter itself does not depend on Celery.
+    from lavian.worker.publisher import create_publisher
+
     if engine is None:
         engine = create_engine(settings)
     if redis is None:
         redis = Redis.from_url(settings.redis_url.get_secret_value())
     factory = create_session_factory(engine)
     sessions = SessionStore(redis, settings)
+    memory = MemoryService(factory, settings)
+    snapshots = ExtractionSnapshotStore(redis, settings)
+    memory_lock = MemoryWriteLock(redis, settings)
+    pending_forget = PendingForgetStore(redis)
     return Container(
         settings=settings,
         redis=redis,
@@ -75,8 +84,13 @@ def build_container(
         rate_limiter=RateLimiter(redis, settings),
         anon_throttle=AnonThrottle(redis, settings),
         user_lock=UserLock(redis, settings),
-        memory=MemoryService(factory, settings),
-        snapshots=ExtractionSnapshotStore(redis, settings),
-        memory_lock=MemoryWriteLock(redis, settings),
-        pending_forget=PendingForgetStore(redis),
+        memory=memory,
+        snapshots=snapshots,
+        memory_lock=memory_lock,
+        pending_forget=pending_forget,
+        agent_runner=AgentRunner(LiteLLMGateway(settings), memory, settings),
+        previous_turn_forgetter=PreviousTurnForgetter(
+            sessions, snapshots, memory, memory_lock, pending_forget
+        ),
+        extraction_queue=CeleryExtractionQueue(create_publisher(settings)),
     )

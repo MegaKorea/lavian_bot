@@ -10,6 +10,7 @@ from telegram.request import BaseRequest
 
 from lavian.bot.app import build_application
 from lavian.bot.container import build_container
+from lavian.bot.handlers.chat import ChatHandler
 from lavian.identity.types import EmployeeStatus, Principal
 
 
@@ -53,11 +54,16 @@ class RecordingBot(ExtBot):
 
 
 class TelegramHarness:
-    def __init__(self, settings, redis, identity, notices=None):
+    def __init__(self, settings, redis, identity, notices=None, *, chat=False):
+        """Without ``chat``, text messages end after the gates and never reach the agent."""
         self.container = build_container(settings, redis=redis)
         self.identity = self.container.identity = identity
         self.bot = RecordingBot()
         self.app = build_application(self.container, bot=self.bot)
+        if not chat:
+            for handler in list(self.app.handlers[0]):
+                if isinstance(handler.callback, ChatHandler):
+                    self.app.remove_handler(handler)
         self.ids = count(1)
         self.notices = notices
 
