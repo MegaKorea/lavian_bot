@@ -10,7 +10,7 @@ from uuid import UUID
 import structlog
 from pydantic import BaseModel, ConfigDict, Field
 from redis.asyncio import Redis
-from redis.exceptions import LockNotOwnedError, WatchError
+from redis.exceptions import LockNotOwnedError, RedisError, WatchError
 
 from lavian.core import clock
 from lavian.core.config import Settings
@@ -221,3 +221,10 @@ class MemoryWriteLock:
                 # Expired, and perhaps taken by somebody else. The block has already run, so
                 # its own result or error must reach the caller.
                 log.warning("memory.lock.expired", employee_id=employee_id)
+            except RedisError as error:
+                # Likewise. The lock expires on its own.
+                log.warning(
+                    "memory.lock.release_failed",
+                    employee_id=employee_id,
+                    error_type=type(error).__name__,
+                )

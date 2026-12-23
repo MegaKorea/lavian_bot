@@ -14,7 +14,9 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from redis.asyncio.lock import Lock
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import lavian.memory
@@ -550,6 +552,64 @@ async def test_redis_error_is_not_an_outcome(env, monkeypatch):
         await env.extract()
 
 
+@pytest.mark.parametrize("error", [RedisConnectionError, RedisTimeoutError])
+@pytest.mark.parametrize("lost", ["snapshot", "lock"])
+async def test_redis_error_after_the_commit_is_an_outcome(
+    env, monkeypatch, log_capture, lost, error
+):
+    async def fail(*args):
+        raise error("redis://:brSECRET@localhost")
+
+    monkeypatch.setattr(
+        *{"snapshot": (env.snapshots, "delete"), "lock": (Lock, "release")}[lost], fail
+    )
+    assert await env.run(op_add()) == "done"
+    assert env.repository.texts(1) == [JAWA_TIMUR["vi"]]
+    [failure, done] = log_capture.records
+    assert failure["event"] == (
+        "memory.extract.cleanup_failed" if lost == "snapshot" else "memory.lock.release_failed"
+    )
+    assert (failure["employee_id"], failure["error_type"]) == (1, error.__name__)
+    assert (done["event"], done["added"]) == ("memory.extract", 1)
+    assert "SECRET" not in log_capture.text
+
+
+async def test_redis_error_before_the_commit_is_not_an_outcome(env, monkeypatch):
+    get = env.snapshots.get
+    calls = []
+
+    async def fail_second(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise RedisConnectionError
+        return await get(*args)
+
+    monkeypatch.setattr(env.snapshots, "get", fail_second)
+    with pytest.raises(RedisConnectionError):
+        await env.run(op_add())
+    assert env.repository.of(1) == {}
+    assert await env.has_snapshot()
+    assert not await env.redis.exists("memlock:1")
+
+
+@pytest.mark.parametrize("stalled", ["snapshot", "lock"])
+async def test_cancellation_after_the_commit_reports_what_was_stored(env, monkeypatch, stalled):
+    """The caller would otherwise extract the same turn again."""
+    reached = asyncio.Event()
+
+    async def hang(*args):
+        reached.set()
+        await asyncio.Event().wait()
+
+    target = (env.snapshots, "delete") if stalled == "snapshot" else (Lock, "release")
+    monkeypatch.setattr(*target, hang)
+    task = asyncio.create_task(env.run(op_add()))
+    await reached.wait()
+    task.cancel()
+    assert await task == "done"
+    assert len(env.repository.of(1)) == 1
+
+
 @pytest.mark.parametrize("stage", ["llm", "write"])
 async def test_cancelled_extraction_can_be_retried(env, monkeypatch, stage):
     reached = asyncio.Event()
@@ -621,9 +681,9 @@ async def test_ac13_stall_after_the_write_does_not_outlive_a_forget(env, monkeyp
     monkeypatch.setattr(extraction_module, "WRITE_TIMEOUT_SECONDS", 0.05)
     with monkeypatch.context() as patch:
         patch.setattr(env.snapshots, "delete", stall)
-        with pytest.raises(TimeoutError):
-            await env.run(op_add())
+        assert await env.run(op_add()) == "done"
     assert len(env.repository.of(1)) == 1
+    assert await env.has_snapshot()
     async with env.lock(1):
         await env.snapshots.delete_all(1)
         env.repository.of(1).clear()
@@ -647,6 +707,50 @@ async def test_same_turn_twice_in_a_row_stores_once(env):
     assert await env.run(op_add()) == "done"
     assert await env.extract() == "expired"
     assert len(env.repository.of(1)) == 1
+
+
+@pytest.mark.parametrize("op", ["add", "update"])
+async def test_stored_turn_whose_snapshot_was_not_deleted_is_not_extracted_again(
+    env, frozen_clock, monkeypatch, log_capture, op
+):
+    async def fail(*args):
+        raise RedisConnectionError
+
+    item_id = await env.add_item()
+    frozen_clock.advance(timedelta(minutes=1))
+    with monkeypatch.context() as patch:
+        patch.setattr(env.snapshots, "delete", fail)
+        assert await env.run(op_add() if op == "add" else op_update(item_id)) == "done"
+    stored = dict(env.repository.of(1))
+    assert await env.has_snapshot()
+    assert await env.extract() == "done"
+    assert env.repository.of(1) == stored
+    assert len(env.llm.calls) == 1
+    assert not await env.has_snapshot()
+    assert log_capture.records[-1]["event"] == "memory.extract.repeated"
+
+
+async def test_stored_turn_is_done_even_if_its_snapshot_cannot_be_deleted_again(
+    env, monkeypatch, log_capture
+):
+    async def fail(*args):
+        raise RedisConnectionError
+
+    monkeypatch.setattr(env.snapshots, "delete", fail)
+    assert await env.run(op_add()) == "done"
+    assert await env.extract() == "done"
+    assert len(env.repository.of(1)) == len(env.llm.calls) == 1
+    events = [record["event"] for record in log_capture.records[-2:]]
+    assert events == ["memory.extract.repeated", "memory.extract.cleanup_failed"]
+
+
+async def test_same_turn_number_of_another_session_is_extracted(env):
+    await env.run(op_add(versions("một")))
+    await env.snapshots.put(1, S2, 1, "u", "a")
+    env.reply(ops_json(op_add(versions("hai"))))
+    assert await env.extractor.extract(1, S2, 1) == "done"
+    assert await env.run(op_add(versions("ba")), turn=2) == "done"
+    assert env.repository.texts(1) == ["Câu một.", "Câu hai.", "Câu ba."]
 
 
 async def test_same_turn_twice_at_once_stores_once(env):

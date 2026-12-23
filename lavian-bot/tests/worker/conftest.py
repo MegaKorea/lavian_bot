@@ -8,8 +8,11 @@ import copy
 from collections.abc import Iterator
 from uuid import UUID
 
+import asyncpg
 import fakeredis
 import pytest
+from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
+from sqlalchemy.exc import DBAPIError
 
 from lavian.core.config import Settings
 from lavian.llm.fake import FakeLLMGateway
@@ -22,12 +25,34 @@ SESSION = UUID(int=1)
 MARK = "Tôi phụ trách dự án bí mật, sangat rahasia \U0001f600"
 
 
+def database_error(sqlstate=None, *, invalidated=False, message="") -> DBAPIError:
+    """An error of the driver as SQLAlchemy raises it."""
+    if sqlstate is None:
+        cause = asyncpg.InterfaceError(message)
+    else:
+        cause = asyncpg.PostgresError.new({"C": sqlstate, "M": message})
+    dbapi = AsyncAdapt_asyncpg_dbapi
+    kind = dbapi.InterfaceError if sqlstate is None else dbapi.DatabaseError
+    # Parameters are hidden, as by the application's engine.
+    return DBAPIError.instance(
+        "INSERT INTO memory_items",
+        {"content": message},
+        kind(message, cause),
+        dbapi.Error,
+        hide_parameters=True,
+        connection_invalidated=invalidated,
+    )
+
+
 class FakeSessions:
     """Session factory whose transactions undo what the fake repository stored."""
 
     def __init__(self, repository: FakeRepository) -> None:
         self.repository = repository
         self.ended: list[str] = []
+
+    async def commit(self) -> None:
+        """Tests replace this to make COMMIT fail."""
 
     def __call__(self):
         return _FakeSession(self)
@@ -56,17 +81,26 @@ class _FakeTransaction:
 
     async def __aexit__(self, error_type, error, traceback):
         if error_type is None:
+            try:
+                await self.sessions.commit()
+            except BaseException:
+                self._roll_back()
+                raise
             self.sessions.ended.append("commit")
         else:
-            self.sessions.ended.append("rollback")
-            self.sessions.repository.owners = self.before
+            self._roll_back()
+
+    def _roll_back(self) -> None:
+        self.sessions.ended.append("rollback")
+        self.sessions.repository.owners = self.before
 
 
 class Worker:
     """The services of the process, and what tests do with them between tasks."""
 
-    def __init__(self, services, llm, repository, sessions) -> None:
+    def __init__(self, services, llm, repository, sessions, redis_server) -> None:
         self.services = services
+        self.redis_server = redis_server
         self.llm = llm
         self.repository = repository
         self.sessions = sessions
@@ -109,10 +143,11 @@ def worker(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Work
     repository = FakeRepository()
     monkeypatch.setattr(service_module, "MemoryRepository", lambda session: repository)
     llm = FakeLLMGateway()
-    redis = fakeredis.FakeAsyncRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis_server = fakeredis.FakeServer()
+    redis = fakeredis.FakeAsyncRedis(server=redis_server, decode_responses=True)
     services = celery_app.build_services(settings, redis=redis, llm=llm)
     sessions = FakeSessions(repository)
     monkeypatch.setattr(services.memory, "_sessions", sessions)
     monkeypatch.setattr(celery_app, "_services", services)
-    yield Worker(services, llm, repository, sessions)
+    yield Worker(services, llm, repository, sessions, redis_server)
     services.close()

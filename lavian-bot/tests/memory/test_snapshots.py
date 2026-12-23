@@ -7,6 +7,9 @@ from uuid import UUID
 import fakeredis
 import pytest
 from pydantic import ValidationError
+from redis.asyncio.lock import Lock
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.exceptions import WatchError
 
 from lavian.core.guards import UserLock
@@ -413,6 +416,73 @@ async def test_error_of_the_body_survives_an_expired_lock(lock, fake_redis):
         async with lock(1):
             await fake_redis.delete("memlock:1")
             raise LookupError
+
+
+@pytest.fixture(params=[RedisConnectionError, RedisTimeoutError])
+def failing_release(request, monkeypatch) -> type[Exception]:
+    """Redis is lost while the block runs, so that the lock cannot be released."""
+
+    async def fail(lock):
+        raise request.param("redis://:brSECRET@localhost")
+
+    monkeypatch.setattr(Lock, "release", fail)
+    return request.param
+
+
+async def test_lock_release_failure_keeps_the_result(
+    lock, fake_redis, failing_release, log_capture
+):
+    async def work():
+        async with lock(1):
+            return "result"
+
+    assert await work() == "result"
+    [record] = log_capture.records
+    assert (record["event"], record["employee_id"]) == ("memory.lock.release_failed", 1)
+    assert (record["error_type"], record["level"]) == (failing_release.__name__, "warning")
+    assert "SECRET" not in log_capture.text
+    # Left to expire.
+    assert 0 < await fake_redis.ttl("memlock:1") <= lock.TTL_SECONDS
+
+
+async def test_lock_release_failure_keeps_the_error(lock, failing_release, log_capture):
+    with pytest.raises(LookupError):
+        async with lock(1):
+            raise LookupError
+    assert [record["event"] for record in log_capture.records] == ["memory.lock.release_failed"]
+
+
+async def test_lock_release_failure_keeps_the_cancellation(lock, failing_release, log_capture):
+    entered = asyncio.Event()
+
+    async def hold():
+        async with lock(1):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(hold())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert task.cancelled()
+    assert [record["event"] for record in log_capture.records] == ["memory.lock.release_failed"]
+
+
+async def test_lock_release_failure_does_not_hide_a_timeout(lock, failing_release):
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05), lock(1):
+            await asyncio.Event().wait()
+
+
+async def test_redis_lost_before_the_body_is_an_error(settings):
+    server = fakeredis.FakeServer()
+    redis = fakeredis.FakeAsyncRedis(server=server)
+    server.connected = False
+    with pytest.raises(RedisConnectionError):
+        async with MemoryWriteLock(redis, settings)(1):
+            pytest.fail("entered without the lock")
+    await redis.aclose()
 
 
 async def test_waiter_enters_after_the_release(lock):
