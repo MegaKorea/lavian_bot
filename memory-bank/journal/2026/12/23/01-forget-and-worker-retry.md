@@ -35,5 +35,6 @@ Nhánh `feat/task-001-13-remaining` sạch tại `4c6dbca`, CI đạt cả hai j
 
 ## Việc còn lại
 
-- Merge PR #15 rồi PR #16.
+- Người dùng yêu cầu merge: PR #15 (`7353ed0`) và PR #16 (`e5d6a11`) đã vào `main`, CI của `main` đạt.
+- Năm task `reviewed` (11, 16, 17, 21, 23) chờ người dùng chuẩn bị, xem [bàn giao](../../../../current.md).
 - Giới hạn đã chấp nhận nằm trong hai đặc tả. Đáng chú ý: Redis lưu được tin "đừng nhớ" nhưng mất phản hồi và lần thử lại cũng lỗi, thì gửi lại sẽ được xác nhận sai. Muốn hết phải ghi `dnr:` cùng giao dịch với tin.
