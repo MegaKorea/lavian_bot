@@ -4,11 +4,14 @@ A session starts with a user message and ends when it has been idle for
 ``SESSION_IDLE_TIMEOUT_MINUTES`` or is reset. Nothing else creates one: reading, setting the
 reply language or saving an assistant reply for a session that has ended stores nothing, so
 content removed by a reset cannot come back.
+
+Messages are processed concurrently, so one sent before `/new` may be stored after it. A reset can
+therefore leave the id of its message as a marker: older messages no longer change the session.
 """
 
 import asyncio
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID, uuid4
@@ -16,6 +19,7 @@ from uuid import UUID, uuid4
 import structlog
 from pydantic import BaseModel, Field, ValidationError
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import WatchError
 
 from lavian.core import clock
@@ -45,10 +49,19 @@ class Session(BaseModel):
     turn: int = 0
     messages: list[SessionMessage] = Field(default_factory=list)
     reply_language: Lang | None = None
+    # The message is older than the last reset: this session is not stored, only usable to answer.
+    superseded: bool = Field(default=False, exclude=True)
+
+
+class _Superseded(Exception):  # noqa: N818
+    """The message that a write belongs to was sent before the last reset."""
 
 
 class SessionStore:
     """Sessions stored as JSON under ``sess:{employee_id}``.
+
+    ``sessnew:{employee_id}`` holds the id of the message that last reset the session. Telegram's
+    message ids increase within a private chat; a write given an older id stores nothing.
 
     Concurrent writes to one session are all applied. A write that keeps conflicting raises
     `redis.exceptions.WatchError`.
@@ -57,6 +70,8 @@ class SessionStore:
     def __init__(self, redis: Redis, settings: Settings) -> None:
         self._redis = redis
         self._ttl_seconds = settings.session_idle_timeout_minutes * 60
+        # A message may wait this long for the one before it, and must still find the marker.
+        self._marker_ttl_seconds = self._ttl_seconds + settings.user_lock_wait_seconds
         self._max_messages = settings.session_max_messages
 
     async def load(self, employee_id: int) -> Session:
@@ -64,11 +79,18 @@ class SessionStore:
         return _parse(employee_id, await self._redis.get(_key(employee_id))) or Session()
 
     async def append(
-        self, employee_id: int, role: Literal["user", "assistant"], content: str
+        self,
+        employee_id: int,
+        role: Literal["user", "assistant"],
+        content: str,
+        *,
+        message_id: int | None = None,
     ) -> Session:
         """Add a message and restart the idle timeout; a user message starts a new turn.
 
-        An assistant reply whose session has ended is not stored.
+        An assistant reply whose session has ended is not stored. ``message_id`` is that of the
+        user message of the turn. If it was sent before the last reset, nothing is stored and the
+        result is ``superseded``: a session of its own, holding only this message if from the user.
         """
         # Lone surrogates cannot be encoded as UTF-8.
         content = content.encode("utf-8", "replace").decode("utf-8")
@@ -83,7 +105,13 @@ class SessionStore:
             messages = _trim([*session.messages, message], self._max_messages)
             return session.model_copy(update={"turn": turn, "messages": messages})
 
-        return await self._update(employee_id, add, restart_timeout=True) or Session()
+        try:
+            updated = await self._update(
+                employee_id, add, restart_timeout=True, message_id=message_id
+            )
+        except _Superseded:
+            return (add(None) or Session()).model_copy(update={"superseded": True})
+        return updated or Session()
 
     async def remove_turn(self, employee_id: int, turn: int) -> int:
         """Delete every message of one turn and return how many there were.
@@ -104,22 +132,50 @@ class SessionStore:
         await self._update(employee_id, remove, restart_timeout=False)
         return removed
 
-    async def set_reply_language(self, employee_id: int, lang: Lang) -> Session:
+    async def set_reply_language(
+        self, employee_id: int, lang: Lang, *, message_id: int | None = None
+    ) -> Session:
         """Use ``lang`` for replies until the session ends; its remaining lifetime is kept.
 
-        Without a current session nothing is stored, but the returned one has the language.
+        Without a current session, or if the message was sent before the last reset, nothing is
+        stored, but the returned one has the language.
         """
 
         def set_language(session: Session | None) -> Session | None:
             return session and session.model_copy(update={"reply_language": lang})
 
-        updated = await self._update(employee_id, set_language, restart_timeout=False)
+        try:
+            updated = await self._update(
+                employee_id, set_language, restart_timeout=False, message_id=message_id
+            )
+        except _Superseded:
+            return Session(reply_language=lang, superseded=True)
         return updated or Session(reply_language=lang)
 
-    async def reset(self, employee_id: int) -> None:
-        """End the current session, if any."""
-        await self._redis.delete(_key(employee_id))
+    async def reset(self, employee_id: int, *, message_id: int | None = None) -> None:
+        """End the current session, if any.
+
+        With the id of the message asking for it, messages sent before that one can no longer
+        change the session. Nothing happens if a newer message has already reset it.
+        """
+        if message_id is None:
+            await self._redis.delete(_key(employee_id))
+        else:
+            await self._reset_before(employee_id, message_id)
         log.info("session.reset", employee_id=employee_id)
+
+    async def _reset_before(self, employee_id: int, message_id: int) -> None:
+        marker = _marker_key(employee_id)
+
+        async def replace(pipe: Pipeline) -> None:
+            if message_id <= int(await pipe.get(marker) or 0):
+                return
+            pipe.multi()  # type: ignore[no-untyped-call]
+            pipe.delete(_key(employee_id))
+            pipe.set(marker, message_id, ex=self._marker_ttl_seconds)
+            await pipe.execute()
+
+        await self._transaction(replace, marker)
 
     async def _update(
         self,
@@ -127,39 +183,56 @@ class SessionStore:
         change: Callable[[Session | None], Session | None],
         *,
         restart_timeout: bool,
+        message_id: int | None = None,
     ) -> Session | None:
         """Atomically replace the session by ``change(session)``; None means no write.
 
         ``change`` is called again with the new state when another write came in between.
+        Raises `_Superseded` if ``message_id`` is older than the last reset.
         """
-        key = _key(employee_id)
+        key, marker = _key(employee_id), _marker_key(employee_id)
+
+        async def replace(pipe: Pipeline) -> Session | None:
+            if message_id is not None and message_id < int(await pipe.get(marker) or 0):
+                raise _Superseded
+            updated = change(_parse(employee_id, await pipe.get(key)))
+            if updated is None:
+                return None
+            pipe.multi()  # type: ignore[no-untyped-call]
+            if restart_timeout:
+                pipe.set(key, updated.model_dump_json(), ex=self._ttl_seconds)
+            else:
+                # XX: if the session expires just now, KEEPTTL alone would recreate it
+                # without any expiry.
+                pipe.set(key, updated.model_dump_json(), xx=True, keepttl=True)
+            (stored,) = await pipe.execute()
+            if not stored:
+                raise WatchError("session expired while it was being changed")
+            return updated
+
+        return await self._transaction(replace, key, marker)
+
+    async def _transaction[T](self, operation: Callable[[Pipeline], Awaitable[T]], *keys: str) -> T:
+        """Run ``operation`` while watching the keys, again if one of them was changed."""
         for attempt in range(MAX_WRITE_ATTEMPTS):
             if attempt:
                 delay = min(MAX_RETRY_DELAY_SECONDS, 0.001 * 2**attempt)
                 await asyncio.sleep(random.uniform(0, delay))
             async with self._redis.pipeline(transaction=True) as pipe:
-                await pipe.watch(key)
-                updated = change(_parse(employee_id, await pipe.get(key)))
-                if updated is None:
-                    return None
-                pipe.multi()  # type: ignore[no-untyped-call]
-                if restart_timeout:
-                    pipe.set(key, updated.model_dump_json(), ex=self._ttl_seconds)
-                else:
-                    # XX: if the session expires just now, KEEPTTL alone would recreate it
-                    # without any expiry.
-                    pipe.set(key, updated.model_dump_json(), xx=True, keepttl=True)
+                await pipe.watch(*keys)
                 try:
-                    (stored,) = await pipe.execute()
+                    return await operation(pipe)
                 except WatchError:
                     continue
-                if stored:
-                    return updated
         raise WatchError("session is being changed by too many writers")
 
 
 def _key(employee_id: int) -> str:
     return f"sess:{employee_id}"
+
+
+def _marker_key(employee_id: int) -> str:
+    return f"sessnew:{employee_id}"
 
 
 def _parse(employee_id: int, raw: str | bytes | None) -> Session | None:

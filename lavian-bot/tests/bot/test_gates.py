@@ -77,10 +77,10 @@ async def test_only_real_start_is_exempt(adapter, text):
 
 async def test_command_registry_knows_all_roles(adapter):
     registry = adapter.container.registry
-    assert all(registry.knows(cmd) for cmd in (*COMMANDS, "start", "help"))
+    assert all(registry.knows(cmd) for cmd in (*COMMANDS, "start", "help", "new"))
     assert not registry.knows("bogus")
-    assert {info.name for info in registry.visible_for(ACTIVE)} == {"start", "help"}
-    assert len(registry.visible_for(replace(ACTIVE, role=Role.ADMIN))) == len(COMMANDS) + 2
+    assert {info.name for info in registry.visible_for(ACTIVE)} == {"start", "help", "new"}
+    assert len(registry.visible_for(replace(ACTIVE, role=Role.ADMIN))) == len(COMMANDS) + 3
 
 
 @pytest.mark.parametrize(

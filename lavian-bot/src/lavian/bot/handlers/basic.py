@@ -7,6 +7,7 @@ from telegram.ext import ContextTypes, MessageHandler, filters
 from lavian.bot.commands import BotApplication, add_command
 from lavian.bot.container import Container
 from lavian.bot.gates import command_name
+from lavian.bot.messages import MSG_NEW_DONE, reply_fixed
 from lavian.bot.sender import send_text
 from lavian.core import clock
 from lavian.i18n.translate import t, welcome_text
@@ -53,10 +54,19 @@ def register(application: BotApplication, container: Container) -> None:
             text = container.registry.render(data["principal"], data["lang"], unknown=unknown)
             await send_text(context.bot, update.effective_chat.id, text)
 
+    async def new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message, data = update.message, context.user_data
+        if message is None or data is None or data["principal"].employee_id is None:
+            return
+        # Messages sent before this one may still be waiting; the id keeps them out.
+        await container.sessions.reset(data["principal"].employee_id, message_id=message.message_id)
+        await reply_fixed(update, context, MSG_NEW_DONE)
+
     add_command(application, container.registry, "start", start, "cmd.start.desc")
     add_command(
         application, container.registry, "help", show_commands, "cmd.help.desc", Role.EMPLOYEE
     )
+    add_command(application, container.registry, "new", new, "cmd.new.desc", Role.EMPLOYEE)
 
     async def fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         name = command_name(update, context)

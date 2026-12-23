@@ -40,7 +40,7 @@ Marker `db` cần PostgreSQL của Docker Compose, marker `llm_eval` gọi model
 
 ## Chạy bot ở chế độ polling
 
-Trong chat riêng, nhân viên gửi `/start` để đăng ký và `/help` để xem lệnh theo quyền.
+Trong chat riêng, nhân viên gửi `/start` để đăng ký, `/help` để xem lệnh theo quyền và `/new` để bắt đầu cuộc trò chuyện mới.
 Admin đang hoạt động nhận thông báo khi có yêu cầu mới.
 Đặt `TELEGRAM_BOT_TOKEN` và `ADMIN_TELEGRAM_IDS` trong `.env`, khởi động PostgreSQL và Redis, rồi chạy
 
@@ -48,6 +48,10 @@ Admin đang hoạt động nhận thông báo khi có yêu cầu mới.
 uv run alembic upgrade head
 uv run lavian bot --polling
 ```
+
+Chế độ này dành cho môi trường dev: khi khởi động, bot xoá webhook đang đặt cho token, nên hãy dùng token của bot dev
+và chỉ chạy một tiến trình cho mỗi token. Nhấn `Ctrl+C` để dừng. Mã thoát 2 là thiếu `--polling`, 1 là lỗi khi chạy
+(xem dòng log `bot.failed`; token bị từ chối có `error_type` là `InvalidToken`), 130 là bị ngắt lúc khởi động hoặc dọn dẹp.
 
 | Lệnh quản trị | Tác dụng |
 |---|---|

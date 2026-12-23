@@ -34,7 +34,7 @@ _Generated 2026-12-22 — do not edit between the markers._
 | [TASK-001-13](tasks/TASK-001-13.md) | Lệnh quản trị Telegram: /pending /approve /block /unblock /setrole /setdept /setname /whois | lavian-bot | M | TASK-001-06, TASK-001-10, TASK-001-16, TASK-001-21 | `pending` |
 | [TASK-001-14](tasks/TASK-001-14.md) | FastAPI webhook ingress và health check | lavian-bot | S | TASK-001-10 | `pending` |
 | [TASK-001-15](tasks/TASK-001-15.md) | Bộ kiểm thử nghiệm thu end-to-end (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-11, TASK-001-13, TASK-001-14, TASK-001-16, TASK-001-22 | `pending` |
-| [TASK-001-16](tasks/TASK-001-16.md) | Lệnh cơ bản /start /help /new, lệnh không tồn tại và chế độ polling | lavian-bot | S | TASK-001-10, TASK-001-21 | `pending` |
+| [TASK-001-16](tasks/TASK-001-16.md) | Lệnh cơ bản /start /help /new, lệnh không tồn tại và chế độ polling | lavian-bot | S | TASK-001-10, TASK-001-21 | `reviewed` |
 | [TASK-001-17](tasks/TASK-001-17.md) | Bộ LLM eval opt-in với model thật cho các AC phụ thuộc hành vi model | lavian-bot | M | TASK-001-08, TASK-001-11, TASK-001-21, TASK-001-25 | `pending` |
 | [TASK-001-18](tasks/TASK-001-18.md) | Bộ kiểm thử nghiệm thu end-to-end cho bộ nhớ dài hạn (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-12, TASK-001-15 | `pending` |
 | [TASK-001-19](tasks/TASK-001-19.md) | Celery worker: app, task trích xuất/purge, event loop bền mỗi process | lavian-bot | M | TASK-001-08 | `reviewed` |
