@@ -29,9 +29,11 @@ Nhánh `feat/task-001-13-remaining` sạch tại `4c6dbca`, CI đạt cả hai j
 - Toàn bộ tại máy: pytest 4654 đạt, 251 bỏ qua, 40 xfail. Ruff, format, mypy, spec lint đạt.
 - `tests/acceptance` chạy đủ trên bản SQLite tạm ngoài repo, không thay cho PostgreSQL.
 - Chạy `lavian worker` với Redis giả và cổng PostgreSQL đóng: thử lại 2 lần; broker mất 8 giây vẫn gửi được, mất 25 giây thì báo `failed`.
-- **Chưa chạy:** PostgreSQL và Redis thật, gồm ba ca mới ngắt kết nối bằng `pg_terminate_backend`. Chờ CI của PR #16.
+- CI tại `c1bd784` ([run 51246351789](https://github.com/MegaKorea/lavian_bot/actions/runs/51246351789)): `verify` với PostgreSQL 4901 đạt, 4 bỏ qua; `compose` với PostgreSQL và Redis thật 196 đạt, không bỏ qua. Ba ca mới của worker trên PostgreSQL đều chạy và đạt.
+- Validator chạy lại toàn bộ tại máy, đối chiếu từng AC: 27 và 28 đạt, chuyển `done`.
+- **Chưa chạy:** ngắt Redis thật giữa chừng (mới giả lập), worker nhiều tiến trình con, soft limit bằng signal thật trên Linux.
 
 ## Việc còn lại
 
-- Người dùng yêu cầu đẩy lên PR #16. CI đạt thì validate 27 và 28.
+- Merge PR #15 rồi PR #16.
 - Giới hạn đã chấp nhận nằm trong hai đặc tả. Đáng chú ý: Redis lưu được tin "đừng nhớ" nhưng mất phản hồi và lần thử lại cũng lỗi, thì gửi lại sẽ được xác nhận sai. Muốn hết phải ghi `dnr:` cùng giao dịch với tin.

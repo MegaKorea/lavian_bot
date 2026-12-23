@@ -138,8 +138,9 @@ bot.gates (PTB handler group -1, dừng chuỗi bằng ApplicationHandlerStop kh
                                 ▼
 handlers: lệnh (/start /help /new /lang /memory /forget /admin…) | callback query | tin văn bản
                                 ▼ (tin văn bản)
-chat handler: typing loop (ngay) → UserLock(employee, ≤1 tin chờ, ≤35s) → RateLimiter.day → SessionStore.append(user)
-  → (vượt hạn mức ngày) "đừng nhớ" → PreviousTurnForgetter(last_turn) rồi trả lời; tin khác → chỉ thông báo hạn mức; dừng, không gọi AI
+chat handler: typing loop (ngay) → UserLock(employee, ≤1 tin chờ, ≤35s) → RateLimiter.day
+  → (vượt hạn mức ngày) "đừng nhớ" → PreviousTurnForgetter(last_turn) rồi trả lời; tin khác → chỉ thông báo hạn mức; dừng, không lưu tin, không gọi AI
+  → SessionStore.append(user)
   → (nếu "đừng nhớ", ngay sau append) PreviousTurnForgetter: remove_turn(k−1) + [memlock] xoá snapshot đang chờ + delete_by_source (§Trích xuất)
   → detect_language_request(text) → SessionStore.set_reply_language (giữ đến hết phiên)
   → injection_suspected = looks_like_injection(text)            [tín hiệu phụ, không chặn tin]
