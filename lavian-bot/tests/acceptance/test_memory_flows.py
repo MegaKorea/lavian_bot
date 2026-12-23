@@ -404,6 +404,42 @@ async def test_ac14_do_not_remember_after_update_removes_merged_item(harness, ac
     await check_previous_turn_is_forgotten(harness, employee, "Đừng nhớ điều này", VI, merged=True)
 
 
+@pytest.mark.parametrize("over_quota", [False, True], ids=["within_quota", "over_quota"])
+@pytest.mark.parametrize("sent", ["before /new", "after /new", "without /new"])
+async def test_ac14_do_not_remember_around_new_and_beyond_the_quota(
+    harness, active_employee, sent, over_quota
+):
+    employee = await active_employee()
+    kept, unwanted = versions(harness, "Miền Nam"), versions(harness, "Dự án Sao Mai")
+    await tell(harness, employee, "Tôi ở miền Nam", add(kept))
+    await tell(harness, employee, "Tôi làm dự án Sao Mai", add(unwanted))
+    assert await contents(harness, employee) == [unwanted, kept]
+    if over_quota:
+        harness.settings.rate_limit_per_day = 2
+
+    request = f"{harness.marker}. Đừng nhớ điều này"
+    # Its id is lower than that of `/new`, which is processed first.
+    early = harness.update(employee, request)
+    if sent != "without /new":
+        await harness.say(employee, "/new")
+    before = len(harness.bot.sent)
+    await harness.app.process_update(
+        early if sent == "before /new" else harness.update(employee, request)
+    )
+    (reply,) = harness.replies(employee, before)
+    midnight = harness.clock.current.replace(hour=0, minute=0) + timedelta(days=1)
+    limit = t("rate_limited", VI, limit=2, window="ngày", reset_at=midnight)
+    answer = limit if over_quota else f"{harness.marker} answer {len(harness.llm.calls)}"
+    assert reply == f"{answer}\n\n{t('dont_remember_ack', VI)}"
+    assert len(harness.chat_calls) == (2 if over_quota else 3)
+    await assert_nothing_to_extract(harness)
+    assert await contents(harness, employee) == [kept]
+
+    await harness.advance(timedelta(days=1))
+    await harness.say(employee, f"{harness.marker} Tôi làm gì?")
+    assert memory_block(harness) == [kept[VI]] and "Sao Mai" not in prompt(harness)
+
+
 async def test_ac14_late_extraction_cannot_overwrite_newer_content(harness, active_employee):
     employee = await active_employee()
     older, newer = versions(harness, "Miền Trung"), versions(harness, "Miền Nam")

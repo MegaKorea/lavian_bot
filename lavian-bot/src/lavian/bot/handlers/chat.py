@@ -25,7 +25,7 @@ from lavian.bot.messages import (
     reply_fixed,
 )
 from lavian.bot.sender import send_text, typing_loop
-from lavian.core.guards import UserBusy
+from lavian.core.guards import RateDecision, UserBusy
 from lavian.core.injection import looks_like_injection
 from lavian.i18n.detect import detect_language_request
 from lavian.i18n.translate import t, welcome_text
@@ -33,7 +33,7 @@ from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
 from lavian.memory.long_term.sensitive import contains_sensitive, is_do_not_remember
 from lavian.memory.long_term.snapshots import DeletionMark
-from lavian.memory.short_term import Session
+from lavian.memory.short_term import TurnRef
 
 ORDER = 20
 
@@ -60,6 +60,8 @@ class _Turn:
     first_action_ms: int
     # Tells whether the employee deleted memories while this turn waited or was answered.
     deletion_mark: DeletionMark
+    # Sent if the processing fails before the answer is being sent.
+    apology: str
     # What a "don't remember this" message is told about the turn before it.
     forget_notice: str | None = None
     # Set before sending: from then on a part of the answer may have been delivered.
@@ -93,24 +95,23 @@ class ChatHandler:
                 started=started,
                 first_action_ms=_ms_since(started),
                 deletion_mark=mark,
+                apology=t(MSG_AI_BUSY, data["lang"]),
             )
             try:
                 async with self._services.user_lock.acquire(turn.employee_id):
-                    await self._process(update, context, turn)
+                    await self._process(context, turn)
             except UserBusy:
                 await reply_fixed(update, context, MSG_BUSY_PREVIOUS)
         # Neither the typing indicator nor the employee's next message waits for the broker.
         if turn.extraction is not None:
             await self._enqueue(turn.employee_id, *turn.extraction)
 
-    async def _process(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE, turn: _Turn
-    ) -> None:
+    async def _process(self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn) -> None:
         """Answer the message, or apologize if that fails before the answer is being sent."""
         lock_seconds = self._services.user_lock.TTL_SECONDS
         try:
             async with asyncio.timeout(lock_seconds * TURN_SHARE_OF_LOCK):
-                await self._answer(update, context, turn)
+                await self._answer(context, turn)
         except TelegramError:
             # Another message would most likely fail as well. The error handler logs this.
             raise
@@ -120,36 +121,35 @@ class ChatHandler:
                 return
             try:
                 async with asyncio.timeout(lock_seconds * APOLOGY_SHARE_OF_LOCK):
-                    await self._send(context, turn, t(MSG_AI_BUSY, turn.lang))
+                    await self._send(context, turn, turn.apology)
             except TimeoutError:
                 # Not raised: the error handler would apologize again, perhaps a second time.
                 log.warning("chat.apology_timeout", employee_id=turn.employee_id)
 
-    async def _answer(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE, turn: _Turn
-    ) -> None:
+    async def _answer(self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn) -> None:
         services, employee_id, text = self._services, turn.employee_id, turn.text
         do_not_remember = is_do_not_remember(text)
-        decision = await services.rate_limiter.hit(employee_id, "day")
-        if not decision.allowed:
-            if decision.should_notify:
-                await reply_fixed(
-                    update,
-                    context,
-                    MSG_RATE_LIMITED,
-                    limit=decision.limit,
-                    window=t("rate_window.day", turn.lang),
-                    reset_at=decision.reset_at,
-                )
-            return
         if do_not_remember:
             # Until the forgetter reports success, nothing may claim that it did.
             turn.forget_notice = MSG_DONT_REMEMBER_RETRY
+        decision = await services.rate_limiter.hit(employee_id, "day")
+        if not decision.allowed:
+            await self._refuse(context, turn, decision)
+            return
 
         # Before anything that can fail for long, so that the message is not lost (AC-17).
         message_id = turn.message.message_id
         session = await services.sessions.append(employee_id, "user", text, message_id=message_id)
         session_id, number = session.session_id, session.turn
+        if do_not_remember:
+            # Directly after the message was stored: after a failure in between, the next request
+            # would be about this message and nobody would know what was not forgotten.
+            await self._forget_previous(
+                turn, session.previous, uncertain=session.previous_uncertain
+            )
+            # A message sent before `/new` must not see the conversation that began after it.
+            if not session.superseded:
+                session = await services.sessions.load(employee_id)
         requested_language = detect_language_request(text)
         if requested_language is not None:
             await services.sessions.set_reply_language(
@@ -163,11 +163,6 @@ class ChatHandler:
             or turn.message.forward_origin is not None
             or contains_sensitive(text)
         )
-        if do_not_remember:
-            await self._forget_previous(turn, session)
-            # A message sent before `/new` must not see the conversation that began after it.
-            if not session.superseded:
-                session = await services.sessions.load(employee_id)
         if not turn.principal.welcomed:
             # The gates read the profile before this message had the lock, so the message before
             # it may have been greeted since.
@@ -220,17 +215,40 @@ class ChatHandler:
             elif stored is False:
                 log.info("chat.not_remembered", employee_id=employee_id, reason="deletion")
 
-    async def _forget_previous(self, turn: _Turn, session: Session) -> None:
+    async def _refuse(
+        self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn, decision: RateDecision
+    ) -> None:
+        """Tell that the daily quota is used up, but still forget the previous turn if asked to."""
+        notice = ""
+        if decision.should_notify:
+            notice = t(
+                MSG_RATE_LIMITED,
+                turn.lang,
+                limit=decision.limit,
+                window=t("rate_window.day", turn.lang),
+                reset_at=decision.reset_at,
+            )
+        # The notice is not repeated today, so it must also be sent if forgetting fails.
+        turn.apology = notice
+        if turn.forget_notice is not None:
+            # The refused message opens no turn, so the latest one is the one before it.
+            previous = await self._services.sessions.last_turn(turn.employee_id)
+            await self._forget_previous(turn, previous)
+        turn.answering = True
+        # Without any text nothing is sent.
+        await self._send(context, turn, notice)
+
+    async def _forget_previous(
+        self, turn: _Turn, previous: TurnRef | None, *, uncertain: bool = False
+    ) -> None:
         services = self._services
         try:
-            outcome = await services.previous_turn_forgetter.forget(
-                turn.employee_id, session.session_id, session.turn
-            )
+            outcome = await services.previous_turn_forgetter.forget(turn.employee_id, previous)
         except Exception:
             # Perhaps the turn is still in the session, where the agent would see it next time.
-            if session.turn > 1:
+            if previous is not None:
                 try:
-                    await services.sessions.remove_turn(turn.employee_id, session.turn - 1)
+                    await services.sessions.remove_turn(turn.employee_id, *previous)
                 except Exception as exc:
                     log.warning(
                         "chat.previous_turn_kept",
@@ -238,7 +256,7 @@ class ChatHandler:
                         error_type=type(exc).__name__,
                     )
             raise
-        if outcome == "ack":
+        if outcome == "ack" and not uncertain:
             turn.forget_notice = MSG_DONT_REMEMBER_ACK
 
     async def _send(

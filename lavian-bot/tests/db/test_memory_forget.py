@@ -14,7 +14,7 @@ from lavian.memory.long_term.snapshots import (
     PendingForgetStore,
 )
 from lavian.memory.long_term.types import LocalizedText, MemoryCategory, MemoryOp, SourceRef
-from lavian.memory.short_term import SessionStore
+from lavian.memory.short_term import SessionStore, TurnRef
 
 pytestmark = pytest.mark.db
 
@@ -62,14 +62,14 @@ async def owner(db_session_factory) -> int:
         return employee.id
 
 
-async def _apply(memory, owner, word, turn, item_id=None) -> None:
+async def _apply(memory, owner, word, turn, item_id=None, session=SESSION) -> None:
     op = MemoryOp(
         op="add" if item_id is None else "update",
         id=item_id,
         content=_text(word),
         category=MemoryCategory.WORK,
     )
-    result = await memory.apply_ops(owner, [op], SourceRef(SESSION, turn, clock.now()))
+    result = await memory.apply_ops(owner, [op], SourceRef(session, turn, clock.now()))
     assert result.added + result.updated == 1
 
 
@@ -84,7 +84,7 @@ async def test_ac14_forget_deletes_previous_turn_snapshot_and_items(
     await _apply(memory, owner, "một", 1)
     await _apply(memory, owner, "hai", 2)
     await snapshots.put(owner, SESSION, 2, "u", "a")
-    assert await forgetter.forget(owner, SESSION, 3) == "ack"
+    assert await forgetter.forget(owner, TurnRef(SESSION, 2)) == "ack"
     assert await _contents(memory, owner) == [_text("một")]
     assert await snapshots.get(owner, SESSION, 2) is None
 
@@ -93,7 +93,7 @@ async def test_ac14_forget_after_previous_turn_update_deletes_merged_item(forget
     await _apply(memory, owner, "cũ", 1)
     [item] = await memory.relevant_for(owner, "", 1)
     await _apply(memory, owner, "gộp", 2, item.id)
-    assert await forgetter.forget(owner, SESSION, 3) == "ack"
+    assert await forgetter.forget(owner, TurnRef(SESSION, 2)) == "ack"
     assert await _contents(memory, owner) == []
 
 
@@ -102,10 +102,21 @@ async def test_ac14_lock_timeout_then_resend_never_false_ack(
 ):
     await _apply(memory, owner, "một", 1)
     async with lock(owner):
-        for turn in (2, 3):
-            assert await forgetter.forget(owner, SESSION, turn) == "retry"
+        for turn in (1, 2):
+            assert await forgetter.forget(owner, TurnRef(SESSION, turn)) == "retry"
             assert await _contents(memory, owner) == [_text("một")]
             assert (SESSION, 1) in await pending.members(owner)
-    assert await forgetter.forget(owner, SESSION, 4) == "ack"
+    assert await forgetter.forget(owner, TurnRef(SESSION, 3)) == "ack"
     assert await _contents(memory, owner) == []
     assert await pending.members(owner) == []
+
+
+async def test_ac14_only_the_named_session_is_affected(forgetter, memory, owner):
+    """After `/new`, the turns of both sessions have the same numbers."""
+    other = UUID(int=2)
+    await _apply(memory, owner, "cũ", 1)
+    await _apply(memory, owner, "mới", 1, session=other)
+    assert await forgetter.forget(owner, TurnRef(SESSION, 1)) == "ack"
+    assert await _contents(memory, owner) == [_text("mới")]
+    assert await forgetter.forget(owner, None) == "ack"
+    assert await _contents(memory, owner) == [_text("mới")]

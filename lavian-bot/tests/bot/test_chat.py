@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from kombu.exceptions import OperationalError as BrokerError
 from pydantic import BaseModel
+from redis.asyncio.client import Pipeline
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import WatchError
 from sqlalchemy.exc import OperationalError as DatabaseError
@@ -19,6 +20,7 @@ from lavian.agent.runner import AgentRunner
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
 from lavian.bot import sender
 from lavian.bot.handlers import chat as chat_module
+from lavian.core import clock
 from lavian.core.config import Settings
 from lavian.core.guards import UserLock
 from lavian.i18n.translate import t, welcome_text
@@ -76,8 +78,11 @@ class Chat(TelegramHarness):
         super().__init__(settings, redis, identity, chat=True)
         self.redis = redis
         self.llm = HeldLLM()
+        # Long-term items as {(employee, session, turn): text of the user}; see `extract`.
+        self.items = {}
         self.memory = SimpleNamespace(
-            relevant_for=AsyncMock(return_value=[]), delete_by_source=AsyncMock(return_value=0)
+            relevant_for=AsyncMock(return_value=[]),
+            delete_by_source=AsyncMock(side_effect=self.delete_item),
         )
         self.queue = InMemoryExtractionQueue()
         services = self.container
@@ -133,6 +138,20 @@ class Chat(TelegramHarness):
 
     async def snapshot_keys(self):
         return await self.redis.keys("xt:*")
+
+    async def extract(self):
+        """Do the worker's job: remember every queued turn that was not cancelled."""
+        while self.queue.calls:
+            source = self.queue.calls.pop(0)
+            if snapshot := await self.container.snapshots.get(*source):
+                self.items[source] = snapshot.user_text
+                await self.container.snapshots.delete(*source)
+
+    async def delete_item(self, *source):
+        return int(self.items.pop(source, None) is not None)
+
+    def remembered(self):
+        return list(self.items.values())
 
     async def assert_nothing_remembered(self):
         assert await self.snapshot_keys() == []
@@ -343,7 +362,8 @@ async def test_ac7_late_forget_request_leaves_the_new_conversation_alone(chat):
     await chat.say("new question")
     before = await chat.session()
     await chat.app.process_update(late)
-    assert chat.bot.texts[-1] == f"answer 2\n\n{ACK}"
+    # It is no longer known which turn came before it, so nothing may be claimed about that one.
+    assert chat.bot.texts[-1] == f"answer 2\n\n{RETRY}"
     assert "new question" not in chat.prompt()
     assert await chat.session() == before
     # Requests to forget cancel everything that is not extracted yet, as in any other turn.
@@ -484,7 +504,7 @@ async def test_ac22_do_not_remember_indonesian_and_english_phrases(chat, text):
     await chat.say("một")
     chat.queue.calls.clear()
     await chat.say(text)
-    forget.assert_awaited_once_with(7, (await chat.session()).session_id, 2)
+    forget.assert_awaited_once_with(7, ((await chat.session()).session_id, 1))
     assert chat.queue.calls == []
     assert len(await chat.snapshot_keys()) == 1
 
@@ -554,6 +574,7 @@ async def test_ac14_forget_infrastructure_error_never_acks(chat, log_capture, er
 async def test_ac14_previous_turn_is_removed_again_after_a_failed_forget(chat, monkeypatch):
     """`remove_turn` fails once inside the forgetter; the next turn must not see turn k-1."""
     await chat.say(MARK)
+    session_id = (await chat.session()).session_id
     remove, calls = chat.container.sessions.remove_turn, []
 
     async def fail_once(*args):
@@ -564,7 +585,7 @@ async def test_ac14_previous_turn_is_removed_again_after_a_failed_forget(chat, m
 
     monkeypatch.setattr(chat.container.sessions, "remove_turn", fail_once)
     assert await chat.say(FORGET) == [f"{BUSY}\n\n{RETRY}"]
-    assert calls == [(7, 1), (7, 1)]
+    assert calls == [(7, session_id, 1)] * 2
     await chat.say("ba")
     assert MARK not in chat.prompt()
 
@@ -599,15 +620,6 @@ async def test_ac14_forget_waits_for_the_snapshot_of_the_previous_turn(chat, mon
     assert MARK not in await chat.contents()
 
 
-async def test_ac14_nothing_is_claimed_beyond_the_daily_limit(chat, settings):
-    settings.rate_limit_per_day = 1
-    forget = chat.forgetter(return_value="ack")
-    await chat.say("một")
-    (reply,) = await chat.say(FORGET)
-    assert ACK not in reply and RETRY not in reply
-    forget.assert_not_called()
-
-
 async def test_ac14_first_turn_can_ask_to_forget(chat):
     assert await chat.say(FORGET) == [f"answer 1\n\n{ACK}"]
     chat.memory.delete_by_source.assert_not_called()
@@ -637,6 +649,160 @@ async def test_ac27_forwarded_message_no_snapshot(chat, origin):
     await chat.assert_nothing_remembered()
 
 
+# "Don't remember this" around `/new`
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+async def test_ac14_forget_after_new(chat, extracted):
+    await chat.say(MARK)
+    if extracted:
+        await chat.extract()
+    await chat.say("/new")
+    assert await chat.say(FORGET) == [f"answer 2\n\n{ACK}"]
+    await chat.extract()
+    assert chat.remembered() == []
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+async def test_ac14_forget_sent_before_new_processed_after(chat, extracted):
+    await chat.say(MARK)
+    if extracted:
+        await chat.extract()
+    late = chat.update(USER, FORGET)
+    await chat.say("/new")
+    await chat.app.process_update(late)
+    assert chat.bot.texts[-1] == f"answer 2\n\n{ACK}"
+    await chat.extract()
+    assert chat.remembered() == []
+    assert await chat.contents() == []
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+@pytest.mark.parametrize("forget_before_new", [True, False])
+async def test_ac14_forget_after_superseded_turn(chat, forget_before_new, extracted):
+    await chat.say("older question")
+    await chat.extract()
+    late = [chat.update(USER, MARK)]
+    if forget_before_new:
+        late.append(chat.update(USER, FORGET))
+    await chat.say("/new")
+    if not forget_before_new:
+        late.append(chat.update(USER, FORGET))
+    await chat.app.process_update(late[0])
+    if extracted:
+        await chat.extract()
+        assert chat.remembered() == ["older question", MARK]
+    await chat.app.process_update(late[1])
+    assert chat.bot.texts[-1] == f"answer 3\n\n{ACK}"
+    await chat.extract()
+    assert chat.remembered() == ["older question"]
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+async def test_ac14_turn_answered_during_new_is_forgotten(chat, extracted):
+    hold = chat.llm.hold()
+    question = chat.start(MARK)
+    await eventually(lambda: chat.llm.calls)
+    await chat.say("/new")
+    hold.set()
+    await question
+    if extracted:
+        await chat.extract()
+        assert chat.remembered() == [MARK]
+    assert await chat.say(FORGET) == [f"answer 2\n\n{ACK}"]
+    await chat.extract()
+    assert chat.remembered() == []
+
+
+async def test_ac14_forget_after_new_keeps_the_new_session(chat):
+    """The turn to forget has the number that the request has in its own session."""
+    await chat.say(MARK)
+    await chat.say("/new")
+    await chat.say(FORGET)
+    assert [m.content for m in chat.llm.calls[-1].messages[1:]] == [FORGET]
+    assert await chat.contents() == [FORGET, "answer 2"]
+    assert (await chat.session()).turn == 1
+
+
+async def test_ac14_lost_confirmation_of_a_forget_request(chat, monkeypatch):
+    """The connection breaks after the request was stored: it must not follow itself."""
+    await chat.say("older question")
+    await chat.say(MARK)
+    await chat.extract()
+    execute, lost = Pipeline.execute, []
+
+    async def lose_first_confirmation(self, *args, **options):
+        opens_turn = any("lastturn:7" in command[0] for command in self.command_stack)
+        result = await execute(self, *args, **options)
+        if opens_turn and not lost:
+            lost.append(True)
+            raise WatchError
+        return result
+
+    monkeypatch.setattr(Pipeline, "execute", lose_first_confirmation)
+    assert await chat.say(FORGET) == [f"answer 3\n\n{ACK}"]
+    assert lost
+    assert chat.remembered() == ["older question"]
+    assert MARK not in chat.prompt()
+    assert await chat.contents() == ["older question", "answer 1", FORGET, "answer 3"]
+
+
+FORGET_IN_ENGLISH = "đừng nhớ điều này, answer in English pls"
+
+
+async def test_ac14_failure_before_the_answer_does_not_prevent_forgetting(chat, monkeypatch):
+    await chat.say(MARK)
+    await chat.extract()
+    broken = AsyncMock(side_effect=RedisConnectionError(MARK))
+    with monkeypatch.context() as patch:
+        patch.setattr(chat.container.sessions, "set_reply_language", broken)
+        assert await chat.say(FORGET_IN_ENGLISH) == [f"{BUSY}\n\n{ACK}"]
+    broken.assert_awaited_once()
+    assert chat.remembered() == []
+    assert await chat.say(FORGET) == [f"answer 2\n\n{ACK}"]
+
+
+@pytest.mark.parametrize("sent_before_new", [False, True])
+async def test_ac19_forget_request_can_ask_for_a_language(chat, sent_before_new):
+    await chat.say(MARK)
+    await chat.extract()
+    request = chat.update(USER, FORGET_IN_ENGLISH)
+    if sent_before_new:
+        await chat.say("/new")
+    await chat.app.process_update(request)
+    assert chat.bot.texts[-1] == f"answer 2\n\n{ACK}"
+    assert "session_language: en" in chat.prompt()
+    assert [m.content for m in chat.llm.calls[-1].messages[1:]] == [FORGET_IN_ENGLISH]
+    assert chat.remembered() == []
+    # The language belongs to the conversation in which it was asked for.
+    language = (await chat.session()).reply_language
+    assert language == (None if sent_before_new else Lang.EN)
+
+
+@pytest.mark.parametrize("over_quota", [False, True])
+async def test_ac14_session_from_before_the_last_turn_was_kept(chat, over_quota):
+    await chat.say("older question")
+    await chat.say(MARK)
+    await chat.extract()
+    await chat.redis.delete("lastturn:7")
+    if over_quota:
+        chat.container.settings.rate_limit_per_day = 2
+    (reply,) = await chat.say(FORGET)
+    assert reply.endswith(ACK)
+    assert chat.remembered() == ["older question"]
+
+
+async def test_ac14_late_question_does_not_hide_the_turn_before_a_forget_request(chat):
+    late = chat.update(USER, "late question")
+    await chat.say("/new")
+    await chat.say(MARK)
+    await chat.app.process_update(late)
+    await chat.extract()
+    assert await chat.say(FORGET) == [f"answer 3\n\n{ACK}"]
+    assert chat.remembered() == ["late question"]
+    assert MARK not in chat.prompt()
+
+
 # Daily quota
 
 
@@ -647,6 +813,139 @@ async def test_ac16_daily_limit_101st_message(chat, frozen_clock):
     assert await chat.say("hai") == []
     assert chat.llm.calls == [] and await chat.contents() == []
     await chat.assert_nothing_remembered()
+    await chat.assert_released()
+
+
+def quota_notice(lang=Lang.VI, limit=2):
+    """The notice at the time of `frozen_clock`."""
+    midnight = clock.now().replace(hour=0, minute=0)
+    return t(
+        "rate_limited", lang, limit=limit, window=t("rate_window.day", lang), reset_at=midnight
+    )
+
+
+async def use_up_quota(chat, *, extracted=True):
+    """Have a conversation of two turns, after which the quota is used up."""
+    chat.container.settings.rate_limit_per_day = 2
+    await chat.say("older question")
+    await chat.extract()
+    await chat.say(MARK)
+    if extracted:
+        await chat.extract()
+        assert chat.remembered() == ["older question", MARK]
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+@pytest.mark.parametrize(
+    ("text", "lang"),
+    [(FORGET, Lang.VI), ("pls don't remember this", Lang.EN), ("jgn disimpan ya", Lang.ID)],
+    ids=str,
+)
+async def test_ac14_forget_when_daily_quota_is_used_up(chat, frozen_clock, text, lang, extracted):
+    chat.profiles[USER.id] = replace(GREETED, preferred_language=lang)
+    await use_up_quota(chat, extracted=extracted)
+    assert await chat.say(text) == [f"{quota_notice(lang)}\n\n{t('dont_remember_ack', lang)}"]
+    assert len(chat.llm.calls) == 2
+    assert await chat.contents() == ["older question", "answer 1"]
+    assert await chat.snapshot_keys() == []
+    await chat.extract()
+    assert chat.remembered() == ["older question"]
+    await chat.assert_released()
+
+
+async def test_ac14_forget_over_quota_after_notice_was_sent(chat, frozen_clock):
+    await use_up_quota(chat)
+    assert await chat.say("ba") == [quota_notice()]
+    assert await chat.say(FORGET) == [ACK]
+    assert chat.remembered() == ["older question"]
+    assert len(chat.llm.calls) == 2
+
+
+async def test_ac14_forget_over_quota_twice_keeps_older_turns(chat, frozen_clock):
+    await use_up_quota(chat)
+    assert await chat.say(FORGET) == [f"{quota_notice()}\n\n{ACK}"]
+    assert await chat.say(FORGET) == [ACK]
+    assert chat.remembered() == ["older question"]
+    assert await chat.contents() == ["older question", "answer 1"]
+
+
+@pytest.mark.parametrize("forget_before_new", [True, False])
+async def test_ac14_forget_over_quota_after_new(chat, frozen_clock, forget_before_new):
+    await use_up_quota(chat)
+    early = chat.update(USER, FORGET)
+    await chat.say("/new")
+    request = early if forget_before_new else chat.update(USER, FORGET)
+    await chat.app.process_update(request)
+    assert chat.bot.texts[-1] == f"{quota_notice()}\n\n{ACK}"
+    assert chat.remembered() == ["older question"]
+    assert await chat.contents() == []
+
+
+async def test_ac14_forget_over_quota_without_previous_turn(chat, frozen_clock):
+    chat.container.settings.rate_limit_per_day = 0
+    assert await chat.say(FORGET) == [f"{quota_notice(limit=0)}\n\n{ACK}"]
+    chat.memory.delete_by_source.assert_not_called()
+
+
+async def test_ac14_forget_over_quota_lock_timeout(chat, frozen_clock):
+    await use_up_quota(chat)
+    session_id = (await chat.session()).session_id
+    chat.container.memory_lock.wait = 0.05
+    async with chat.container.memory_lock(7):
+        assert await chat.say(FORGET) == [f"{quota_notice()}\n\n{RETRY}"]
+        assert await chat.say(FORGET) == [RETRY]
+    assert chat.remembered() == ["older question", MARK]
+    assert await chat.container.pending_forget.members(7) == [(session_id, 2)]
+    assert await chat.contents() == ["older question", "answer 1"]
+    # A turn of the next day still finds the recorded target.
+    chat.container.settings.rate_limit_per_day = 100
+    assert (await chat.say(FORGET))[0].endswith(ACK)
+    assert chat.remembered() == ["older question"]
+
+
+@pytest.mark.parametrize("failure", ["last_turn", "delete", "deadline"])
+async def test_ac14_forget_over_quota_infrastructure_error(
+    chat, monkeypatch, frozen_clock, log_capture, failure
+):
+    await use_up_quota(chat)
+    session_id = (await chat.session()).session_id
+    if failure == "last_turn":
+        broken = AsyncMock(side_effect=RedisConnectionError(MARK))
+        monkeypatch.setattr(chat.container.sessions, "last_turn", broken, raising=False)
+    elif failure == "delete":
+        chat.memory.delete_by_source.side_effect = DB_ERROR
+    else:
+        monkeypatch.setattr(UserLock, "TTL_SECONDS", 1)
+        chat.memory.delete_by_source.side_effect = hang
+    assert await chat.say(FORGET) == [f"{quota_notice()}\n\n{RETRY}"]
+    recorded = await chat.container.pending_forget.members(7)
+    assert recorded == ([] if failure == "last_turn" else [(session_id, 2)])
+    assert len(chat.llm.calls) == 2
+    assert len(records(log_capture, "chat.failed")) == 1
+    assert MARK not in log_capture.text
+    await chat.assert_released()
+
+
+async def test_ac16_plain_message_over_quota_unchanged(chat, frozen_clock):
+    await use_up_quota(chat)
+    before = await chat.session()
+    forget = chat.forgetter(return_value="ack")
+    assert await chat.say("ba") == [quota_notice()]
+    assert await chat.say("bốn") == []
+    forget.assert_not_called()
+    assert len(chat.llm.calls) == 2
+    assert await chat.session() == before
+    assert chat.remembered() == ["older question", MARK]
+
+
+@pytest.mark.parametrize("text", ["một", FORGET])
+async def test_ac16_stalled_quota_notice_sends_no_second_message(chat, monkeypatch, text):
+    monkeypatch.setattr(UserLock, "TTL_SECONDS", 1)
+    chat.container.settings.rate_limit_per_day = 0
+    chat.bot.messages.side_effect = hang
+    async with asyncio.timeout(3):
+        await chat.dispatch(USER, text)
+    chat.bot.messages.assert_called_once()
     await chat.assert_released()
 
 
@@ -671,7 +970,8 @@ async def test_ac16_only_messages_for_the_model_count(chat, settings):
     assert await chat.say("bốn", OTHER) == ["answer 3"]
 
 
-async def test_ac16_quota_failure_fails_closed(chat, monkeypatch):
+@pytest.fixture
+def broken_quota(chat, monkeypatch):
     hit = chat.container.rate_limiter.hit
 
     async def broken(employee_id, kind):
@@ -680,9 +980,17 @@ async def test_ac16_quota_failure_fails_closed(chat, monkeypatch):
         return await hit(employee_id, kind)
 
     monkeypatch.setattr(chat.container.rate_limiter, "hit", broken)
+
+
+async def test_ac16_quota_failure_fails_closed(chat, broken_quota):
     assert await chat.say("một") == [BUSY]
     assert chat.llm.calls == [] and await chat.contents() == []
     await chat.assert_released()
+
+
+async def test_ac14_quota_check_failure_tells_not_forgotten(chat, broken_quota):
+    assert await chat.say(FORGET) == [f"{BUSY}\n\n{RETRY}"]
+    assert chat.llm.calls == [] and await chat.contents() == []
 
 
 # Model failures and the deadline

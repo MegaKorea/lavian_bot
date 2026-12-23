@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 from uuid import uuid4
@@ -13,14 +14,16 @@ from redis.exceptions import WatchError
 from lavian.core.config import Settings
 from lavian.i18n.types import Lang
 from lavian.memory import short_term
-from lavian.memory.short_term import Session, SessionStore
+from lavian.memory.short_term import Session, SessionStore, TurnRef
 from tests.conftest import FrozenClock, LogCapture
 
 ALICE = 1
 BOB = 2
 KEY = "sess:1"
 MARKER = "sessnew:1"
+LAST_TURN = "lastturn:1"
 TTL = 30 * 60
+EXTENDED_TTL = TTL + 35
 
 
 @pytest.fixture
@@ -54,7 +57,7 @@ async def test_ac6_append_and_load_keeps_order(
     last = await store.append(ALICE, "user", "cái thứ hai nghĩa là gì?")
 
     session = await store.load(ALICE)
-    assert session == last
+    assert session == last.model_copy(update={"previous": None})
     assert session.session_id == first.session_id
     assert session.turn == 2
     assert [(m.role, m.content, m.turn) for m in session.messages] == [
@@ -195,7 +198,7 @@ async def test_sessions_isolated_per_employee(store: SessionStore) -> None:
     assert alice.session_id != bob.session_id
 
     await store.set_reply_language(ALICE, Lang.EN)
-    await store.remove_turn(ALICE, 1)
+    await store.remove_turn(ALICE, alice.session_id, 1)
     assert await store.load(BOB) == bob
     await store.reset(ALICE)
     assert await store.load(BOB) == bob
@@ -208,14 +211,15 @@ async def test_ac14_remove_turn_drops_user_and_assistant_of_that_turn_only(
     before = await store.append(ALICE, "user", "ba, AI lỗi")
     await fake_redis.expire(KEY, 100)
 
-    assert await store.remove_turn(ALICE, 2) == 2
+    session_id = before.session_id
+    assert await store.remove_turn(ALICE, session_id, 2) == 2
     session = await store.load(ALICE)
     assert contents(session) == ["một", "re: một", "ba, AI lỗi"]
     assert (session.session_id, session.turn) == (before.session_id, 3)
 
-    assert await store.remove_turn(ALICE, 3) == 1
-    assert await store.remove_turn(ALICE, 3) == 0
-    assert await store.remove_turn(ALICE, 1) == 2
+    assert await store.remove_turn(ALICE, session_id, 3) == 1
+    assert await store.remove_turn(ALICE, session_id, 3) == 0
+    assert await store.remove_turn(ALICE, session_id, 1) == 2
     assert await fake_redis.ttl(KEY) == 100
 
     # An emptied session is still the same session.
@@ -225,8 +229,17 @@ async def test_ac14_remove_turn_drops_user_and_assistant_of_that_turn_only(
 
 
 async def test_remove_turn_without_session(store: SessionStore, fake_redis: FakeAsyncRedis) -> None:
-    assert await store.remove_turn(ALICE, 1) == 0
+    assert await store.remove_turn(ALICE, uuid4(), 1) == 0
     assert not await fake_redis.exists(KEY)
+
+
+async def test_ac14_remove_turn_of_another_session_changes_nothing(store: SessionStore) -> None:
+    old = await chat(store, "cũ")
+    await store.reset(ALICE)
+    current = await chat(store, "mới")
+    assert old.turn == current.turn
+    assert await store.remove_turn(ALICE, old.session_id, 1) == 0
+    assert await store.load(ALICE) == current
 
 
 async def test_ac19_reply_language_persists_within_session_and_cleared_by_reset_or_expiry(
@@ -264,9 +277,9 @@ async def test_set_reply_language_without_session_stores_nothing(
 
 
 async def test_remove_turn_keeps_reply_language(store: SessionStore) -> None:
-    await chat(store, "answer in English")
+    session_id = (await chat(store, "answer in English")).session_id
     await store.set_reply_language(ALICE, Lang.EN)
-    await store.remove_turn(ALICE, 1)
+    await store.remove_turn(ALICE, session_id, 1)
     session = await store.load(ALICE)
     assert (session.messages, session.reply_language) == ([], Lang.EN)
 
@@ -307,11 +320,11 @@ async def test_concurrent_appends_lose_nothing(
 async def test_concurrent_different_writes_are_all_applied(
     store: SessionStore, conflicts: list[WatchError]
 ) -> None:
-    await chat(store, "một", "hai")
+    session_id = (await chat(store, "một", "hai")).session_id
     assert not conflicts
     _, removed, _, _ = await asyncio.gather(
         store.append(ALICE, "user", "ba"),
-        store.remove_turn(ALICE, 1),
+        store.remove_turn(ALICE, session_id, 1),
         store.set_reply_language(ALICE, Lang.ID),
         store.append(ALICE, "user", "bốn"),
     )
@@ -444,6 +457,263 @@ async def test_ac7_concurrent_resets_keep_the_highest_marker(
     assert await fake_redis.get(MARKER) == "9"
 
 
+# The latest turn
+
+
+async def test_ac14_forgotten_turn_does_not_return_with_a_concurrent_message(
+    store: SessionStore, fake_redis: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Forgetting changes only the session, not the marker or the latest turn."""
+    session = await store.append(ALICE, "user", "bí mật")
+    execute = Pipeline.execute
+    interrupted = False
+
+    async def execute_after_forgetting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            assert await store.remove_turn(ALICE, session.session_id, 1) == 1
+        return await execute(self, *args, **kwargs)
+
+    monkeypatch.setattr(Pipeline, "execute", execute_after_forgetting)
+    updated = await store.append(ALICE, "user", "câu mới")
+    assert interrupted
+    assert [message.content for message in updated.messages] == ["câu mới"]
+    assert "bí mật" not in str(await fake_redis.get(KEY))
+
+
+async def test_ac14_append_tells_the_turn_before(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    assert await store.last_turn(ALICE) is None
+    first = await store.append(ALICE, "user", "một")
+    assert (first.previous, first.previous_uncertain) == (None, False)
+    assert await fake_redis.get(LAST_TURN) == f"{first.session_id}:1"
+
+    reply = await store.append(ALICE, "assistant", "đáp")
+    assert reply.previous is None
+    assert await store.last_turn(ALICE) == TurnRef(first.session_id, 1)
+
+    second = await store.append(ALICE, "user", "hai")
+    assert (second.previous, second.previous_uncertain) == ((first.session_id, 1), False)
+    assert await store.last_turn(ALICE) == (first.session_id, 2)
+    assert await store.last_turn(BOB) is None
+    assert (await store.append(BOB, "user", "chào")).previous is None
+    # Only the caller of `append` learns about it.
+    assert (await store.load(ALICE)).previous is None
+    assert "previous" not in str(await fake_redis.get(KEY))
+
+
+@pytest.mark.parametrize("message_id", [None, 10])
+async def test_ac14_last_turn_outlives_a_reset(store: SessionStore, message_id: int | None) -> None:
+    old = await chat(store, "một", "hai")
+    await store.reset(ALICE, message_id=message_id)
+    assert await store.last_turn(ALICE) == (old.session_id, 2)
+    new = await store.append(ALICE, "user", "ba", message_id=11)
+    assert (new.turn, new.previous) == (1, (old.session_id, 2))
+
+
+async def test_ac14_superseded_turns_are_followed_too(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    old = await store.append(ALICE, "user", "cũ", message_id=5)
+    await store.reset(ALICE, message_id=10)
+    first = await store.append(ALICE, "user", "muộn", message_id=8)
+    assert (first.superseded, first.previous) == (True, (old.session_id, 1))
+    # This is the id that the snapshot of the turn gets.
+    assert await fake_redis.get(LAST_TURN) == f"{first.session_id}:1"
+    assert await fake_redis.ttl(LAST_TURN) == EXTENDED_TTL
+    # The answer to it is not stored, and opens no turn.
+    await store.append(ALICE, "assistant", "đáp", message_id=8)
+    second = await store.append(ALICE, "user", "muộn nữa", message_id=9)
+    assert (second.superseded, second.previous) == (True, (first.session_id, 1))
+    current = await store.append(ALICE, "user", "mới", message_id=11)
+    assert current.previous == (second.session_id, 1)
+    assert not any(s.previous_uncertain for s in (old, first, second, current))
+
+
+async def test_ac14_late_turn_does_not_replace_one_of_the_new_session(store: SessionStore) -> None:
+    await store.append(ALICE, "user", "cũ", message_id=5)
+    await store.reset(ALICE, message_id=10)
+    current = await store.append(ALICE, "user", "mới", message_id=11)
+    late = await store.append(ALICE, "user", "muộn", message_id=9)
+    assert (late.superseded, late.previous, late.previous_uncertain) == (True, None, True)
+    assert await store.last_turn(ALICE) == (current.session_id, 1)
+
+
+async def test_ac14_concurrent_turns_each_follow_another(
+    store: SessionStore, conflicts: list[WatchError]
+) -> None:
+    sessions = await asyncio.gather(*(store.append(ALICE, "user", f"m{n}") for n in range(10)))
+    assert conflicts
+    # An attempt that stored no message must not have replaced the latest turn either.
+    session_id = sessions[0].session_id
+    followed = {session.turn: session.previous for session in sessions}
+    assert followed == {1: None} | {turn: (session_id, turn - 1) for turn in range(2, 11)}
+    assert await store.last_turn(ALICE) == (session_id, 10)
+
+
+async def test_ac14_concurrent_superseded_turns_each_follow_another(
+    store: SessionStore, conflicts: list[WatchError]
+) -> None:
+    await store.reset(ALICE, message_id=100)
+    sessions = await asyncio.gather(
+        *(store.append(ALICE, "user", f"m{n}", message_id=n) for n in range(5))
+    )
+    assert conflicts
+    opened = {TurnRef(session.session_id, 1) for session in sessions}
+    last = await store.last_turn(ALICE)
+    assert {session.previous for session in sessions} == (opened - {last}) | {None}
+
+
+LoseConfirmations = Callable[..., list[int]]
+
+
+@pytest.fixture
+def lose_confirmations(monkeypatch: pytest.MonkeyPatch) -> LoseConfirmations:
+    """Let the next transactions succeed but report a conflict.
+
+    redis-py does so if the connection breaks after EXEC was sent. ``then`` runs before the retry.
+    """
+
+    def lose(times: int = 1, then: Callable[[], Awaitable[object]] | None = None) -> list[int]:
+        execute = Pipeline.execute
+        lost: list[int] = []
+
+        async def execute_and_lose(self: Any, *args: Any, **kwargs: Any) -> Any:
+            result = await execute(self, *args, **kwargs)
+            if len(lost) < times:
+                lost.append(1)
+                if then:
+                    await then()
+                raise WatchError
+            return result
+
+        monkeypatch.setattr(Pipeline, "execute", execute_and_lose)
+        return lost
+
+    return lose
+
+
+@pytest.mark.parametrize("superseded", [False, True])
+@pytest.mark.parametrize("times", [1, 3])
+async def test_ac14_lost_confirmation_does_not_hide_the_turn_before(
+    store: SessionStore, lose_confirmations: LoseConfirmations, superseded: bool, times: int
+) -> None:
+    first = await store.append(ALICE, "user", "một", message_id=1)
+    if superseded:
+        await store.reset(ALICE, message_id=10)
+    lost = lose_confirmations(times)
+    session = await store.append(ALICE, "user", "hai", message_id=2)
+    # Without a stored session, every attempt is confirmed or lost anew.
+    assert len(lost) == (times if superseded else 1)
+    assert (session.superseded, session.previous_uncertain) == (superseded, False)
+    assert session.previous == (first.session_id, 1)
+    assert await store.last_turn(ALICE) == (session.session_id, session.turn)
+    stored = await store.load(ALICE)
+    assert contents(stored) == ([] if superseded else ["một", "hai"])
+    if not superseded:
+        assert session == stored.model_copy(update={"previous": session.previous})
+
+
+@pytest.mark.parametrize("message_id", [None, 10])
+async def test_ac14_session_ending_after_a_lost_confirmation(
+    store: SessionStore, lose_confirmations: LoseConfirmations, message_id: int | None
+) -> None:
+    first = await store.append(ALICE, "user", "một", message_id=1)
+    assert first.turn == 1
+    lost = lose_confirmations(then=lambda: store.reset(ALICE, message_id=message_id))
+    session = await store.append(ALICE, "user", "hai", message_id=2)
+    assert lost
+    assert (session.superseded, session.turn) == (message_id is not None, 1)
+    assert (session.previous, session.previous_uncertain) == ((first.session_id, 1), False)
+    assert await store.last_turn(ALICE) == (session.session_id, 1)
+
+
+@pytest.mark.parametrize("raw", [None, "bi-mat"])
+async def test_ac14_live_session_without_a_readable_last_turn(
+    store: SessionStore, fake_redis: FakeAsyncRedis, raw: str | None
+) -> None:
+    """A session from before the key existed still tells its own latest turn."""
+
+    async def lose_last_turn() -> None:
+        await fake_redis.delete(LAST_TURN)
+        if raw is not None:
+            await fake_redis.set(LAST_TURN, raw)
+
+    old = await chat(store, "một", "hai")
+    await lose_last_turn()
+    assert await store.last_turn(ALICE) == (old.session_id, 2)
+    session = await store.append(ALICE, "user", "ba", message_id=11)
+    assert (session.previous, session.previous_uncertain) == ((old.session_id, 2), False)
+    assert await store.last_turn(ALICE) == (old.session_id, 3)
+
+    # The turns of the current session are newer than a message from before the reset.
+    await fake_redis.set(MARKER, 10)
+    await lose_last_turn()
+    late = await store.append(ALICE, "user", "muộn", message_id=9)
+    assert (late.superseded, late.previous, late.previous_uncertain) == (True, None, True)
+    assert await store.last_turn(ALICE) == (old.session_id, 3)
+
+
+async def test_ac14_last_turn_lives_as_long_as_a_message_can_wait(
+    fake_redis: FakeAsyncRedis, settings: Settings
+) -> None:
+    settings = settings.model_copy(
+        update={"session_idle_timeout_minutes": 1, "user_lock_wait_seconds": 100}
+    )
+    store = SessionStore(fake_redis, settings)
+    for role in ("user", "assistant"):
+        await fake_redis.expire(LAST_TURN, 5)
+        session = await store.append(ALICE, role, "chào")
+        assert await fake_redis.ttl(LAST_TURN) == 160
+    # The session has ended by itself, a message that was waiting then comes.
+    await expire(fake_redis)
+    assert (await store.append(ALICE, "user", "tiếp")).previous == (session.session_id, 1)
+    await expire(fake_redis)
+    await expire(fake_redis, LAST_TURN)
+    assert (await store.append(ALICE, "user", "tiếp")).previous is None
+
+
+async def test_last_turn_is_not_prolonged_without_the_session(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    session = await chat(store, "một", "hai")
+    await fake_redis.expire(LAST_TURN, 100)
+    await store.load(ALICE)
+    await store.last_turn(ALICE)
+    await store.set_reply_language(ALICE, Lang.EN)
+    await store.remove_turn(ALICE, session.session_id, 1)
+    await store.reset(ALICE, message_id=10)
+    await store.append(ALICE, "assistant", "đáp muộn")
+    assert await fake_redis.ttl(LAST_TURN) == 100
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", "bi-mat", "bi-mat:1", str(uuid4()), f"{uuid4()}:", f"{uuid4()}:bi-mat", ":1", "a:b:1"],
+)
+@pytest.mark.parametrize("superseded", [False, True])
+async def test_unreadable_last_turn_counts_as_none(
+    store: SessionStore,
+    fake_redis: FakeAsyncRedis,
+    log_capture: LogCapture,
+    raw: str,
+    superseded: bool,
+) -> None:
+    await fake_redis.set(MARKER, 10)
+    await fake_redis.set(LAST_TURN, raw)
+    assert await store.last_turn(ALICE) is None
+    message_id = 9 if superseded else 11
+    session = await store.append(ALICE, "user", "chào", message_id=message_id)
+    assert (session.superseded, session.previous) == (superseded, None)
+    assert await store.last_turn(ALICE) == (session.session_id, 1)
+    assert [(r["event"], r["employee_id"]) for r in log_capture.records] == [
+        ("session.last_turn_corrupt", ALICE)
+    ] * 2
+    assert "bi-mat" not in log_capture.text
+
+
 SECRET = "noi-dung-bi-mat"
 OLD_MESSAGE = {"role": "user", "content": SECRET, "ts": "2026-01-01T00:00:00+07:00"}
 
@@ -467,7 +737,7 @@ async def test_unreadable_session_is_replaced_without_leaking(
 ) -> None:
     await fake_redis.set(KEY, raw, ex=100)
     assert (await store.load(ALICE)).messages == []
-    assert await store.remove_turn(ALICE, 1) == 0
+    assert await store.remove_turn(ALICE, uuid4(), 1) == 0
     assert (await store.set_reply_language(ALICE, Lang.EN)).messages == []
     assert (await store.append(ALICE, "assistant", "đáp")).messages == []
 
@@ -494,5 +764,10 @@ async def test_repr_does_not_show_content(store: SessionStore) -> None:
 async def test_works_with_client_returning_bytes(settings: Settings) -> None:
     async with FakeAsyncRedis() as redis:
         store = SessionStore(redis, settings)
-        await chat(store, "chào")
+        session = await chat(store, "chào")
         assert contents(await store.load(ALICE)) == ["chào", "re: chào"]
+        assert await store.last_turn(ALICE) == (session.session_id, 1)
+        assert (await store.append(ALICE, "user", "tiếp")).previous == (session.session_id, 1)
+        # Bytes that are no text either.
+        await redis.set(LAST_TURN, b"\xff:1")
+        assert await store.last_turn(ALICE) == (session.session_id, 2)
