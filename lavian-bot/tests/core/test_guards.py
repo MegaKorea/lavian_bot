@@ -9,6 +9,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from lavian.core.config import get_settings
 from lavian.core.guards import (
     AnonThrottle,
+    ApologyLimiter,
     RateLimiter,
     StartLimiter,
     UpdateDeduper,
@@ -425,3 +426,26 @@ async def test_start_limiter_other_telegram_id_not_affected(
         await limiter.allow(501)
     assert not await limiter.allow(501)
     assert await limiter.allow(502)
+
+
+# ApologyLimiter
+
+
+def test_ac17_apologies_are_limited_per_user_and_minute(frozen_clock: FrozenClock) -> None:
+    settings = get_settings().model_copy(update={"rate_limit_per_minute": 2})
+    limiter = ApologyLimiter(settings)
+    assert [limiter.allow(ANA) for _ in range(4)] == [True, True, False, False]
+    assert limiter.allow(BAO)
+    frozen_clock.advance(timedelta(seconds=59))
+    assert not limiter.allow(ANA)
+    frozen_clock.advance(timedelta(seconds=1))
+    assert [limiter.allow(ANA) for _ in range(3)] == [True, True, False]
+
+
+def test_ac17_apology_counters_do_not_pile_up(frozen_clock: FrozenClock) -> None:
+    limiter = ApologyLimiter(get_settings())
+    for user in range(1000):
+        limiter.allow(user)
+    frozen_clock.advance(timedelta(minutes=1))
+    limiter.allow(ANA)
+    assert len(limiter._counts) == 1

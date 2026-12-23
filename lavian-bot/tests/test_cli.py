@@ -1,11 +1,16 @@
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from pydantic import BaseModel
 
 from lavian import cli
+from tests.conftest import LogCapture
+
+MARK = "SecretMarker"
 
 pytestmark = pytest.mark.usefixtures("fake_env")
 
@@ -82,13 +87,98 @@ def test_cli_module_without_run(monkeypatch: pytest.MonkeyPatch) -> None:
         cli.main(["bot"])
 
 
-def test_cli_error_in_run_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
+class _Payload(BaseModel):
+    number: int
+
+
+def _fail_with_cause(argv: list[str]) -> int:
+    try:
+        raise ValueError(MARK)
+    except ValueError as cause:
+        raise RuntimeError(MARK) from cause
+
+
+def _fail_to_validate(argv: list[str]) -> int:
+    """Pydantic quotes the wrong value, unlike the errors of our own settings."""
+    _Payload.model_validate({"number": MARK})
+    return 0
+
+
+def _fail_to_import(argv: list[str]) -> int:
+    raise ModuleNotFoundError(MARK, name=MARK)
+
+
+@pytest.mark.parametrize(
+    ("run", "error_type"),
+    [
+        (_fail_with_cause, "RuntimeError"),
+        (_fail_to_validate, "ValidationError"),
+        (_fail_to_import, "ModuleNotFoundError"),
+    ],
+)
+def test_ac18_error_in_run_is_logged_without_its_message(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    run: Callable[[list[str]], int],
+    error_type: str,
+) -> None:
+    _use_module(monkeypatch, "bot", run=run)
+    assert cli.main(["bot"]) == 1
+    out, err = capsys.readouterr()
+    record = json.loads(out)
+    assert (record["event"], record["error_type"]) == ("cli.failed", error_type)
+    assert any(run.__name__ in frame for frame in record["frames"])
+    assert err == ""
+    assert MARK not in out
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), SystemExit(3)], ids=repr)
+def test_cli_lets_an_interrupt_and_an_exit_pass(
+    monkeypatch: pytest.MonkeyPatch, log_capture: LogCapture, error: BaseException
+) -> None:
     def run(argv: list[str]) -> int:
-        raise RuntimeError("failed")
+        raise error
 
     _use_module(monkeypatch, "bot", run=run)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(type(error)):
         cli.main(["bot"])
+    assert log_capture.records == []
+
+
+@pytest.mark.parametrize("command", [["api"], ["bot", "--polling"], ["worker"]], ids=lambda c: c[0])
+def test_ac18_invalid_settings_are_named_without_their_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    monkeypatch.delenv("REDIS_URL")
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", MARK)
+    monkeypatch.setenv("ADMIN_TELEGRAM_IDS", f"1,{MARK}")
+    assert cli.main(command) == 2
+    out, err = capsys.readouterr()
+    first, *problems = err.splitlines()
+    assert first == f"lavian {command[0]}: invalid configuration"
+    assert sorted(line.split(":")[0].strip() for line in problems) == [
+        "ADMIN_TELEGRAM_IDS",
+        "RATE_LIMIT_PER_MINUTE",
+        "REDIS_URL",
+    ]
+    assert "Field required" in err
+    assert out == ""
+    assert MARK not in err
+
+
+@pytest.mark.parametrize("command", cli.ENTRYPOINTS)
+def test_ac18_invalid_log_level_is_named_without_its_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """The log level is read before the process starts, so apart from the other settings."""
+    monkeypatch.setenv("LOG_LEVEL", MARK)
+    assert cli.main([command]) == 2
+    out, err = capsys.readouterr()
+    first, problem = err.splitlines()
+    assert first == f"lavian {command}: invalid configuration"
+    assert problem.startswith("  LOG_LEVEL: ")
+    assert out == ""
+    assert MARK not in err
 
 
 def test_cli_entrypoints_are_fixed() -> None:

@@ -7,7 +7,13 @@ from uuid import uuid4
 import pytest
 import structlog
 
-from tests.acceptance.harness import RedisNamespace, log_marker_scan, new_marker
+from tests.acceptance.harness import (
+    MARKER_END,
+    MARKER_START,
+    RedisNamespace,
+    log_marker_scan,
+    new_marker,
+)
 
 PREFIX = 1234567890123
 OWN_ID = PREFIX * 100_000 + 7
@@ -40,6 +46,14 @@ def test_ac18_scan_finds_markers_of_both_logging_systems(log, log_capture):
     log_marker_scan(log_capture, [new_marker()])
     with pytest.raises(AssertionError, match=marker):
         log_marker_scan(log_capture, [new_marker(), marker])
+
+
+@pytest.mark.parametrize("part", [slice(8), slice(-8, None)], ids=["start", "end"])
+def test_ac18_scan_finds_a_message_cut_off_at_either_end(part, log_capture):
+    marker = new_marker()
+    log_with_structlog(f"{marker} Câu hỏi {marker}"[part])
+    with pytest.raises(AssertionError):
+        log_marker_scan(log_capture, [marker, MARKER_START, MARKER_END])
 
 
 async def test_namespace_covers_every_kind_of_key(redis):

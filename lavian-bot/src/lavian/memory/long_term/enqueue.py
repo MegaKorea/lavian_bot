@@ -11,6 +11,10 @@ class ExtractionQueue(Protocol):
         """Ask for the snapshot of this turn to be extracted later."""
         ...
 
+    def close(self) -> None:
+        """Release connections and threads at once. May be called again."""
+        ...
+
 
 class InMemoryExtractionQueue:
     """Records the requests, for tests. Duplicates are kept: the extractor copes with them."""
@@ -20,3 +24,6 @@ class InMemoryExtractionQueue:
 
     async def enqueue(self, employee_id: int, session_id: UUID, turn: int) -> None:
         self.calls.append((employee_id, session_id, turn))
+
+    def close(self) -> None:
+        """There is nothing to release."""

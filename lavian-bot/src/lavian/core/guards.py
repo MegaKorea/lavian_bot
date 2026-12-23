@@ -1,10 +1,12 @@
 """Redis guards: quotas, duplicate updates, per-employee ordering, reply throttling.
 
-Limits are read from the settings on every call; the current time comes from `clock`.
+`ApologyLimiter` alone counts in memory, as it is needed when Redis is down. Limits are read from
+the settings on every call; the current time comes from `clock`.
 """
 
 import asyncio
 import secrets
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -89,6 +91,29 @@ class StartLimiter:
         key = f"rl:s:{telegram_user_id}:{clock.now().strftime(_MINUTE_FORMAT)}"
         count = await _count(self._redis, key, _MINUTE_TTL)
         return count <= (self._settings or get_settings()).start_rate_limit_per_minute
+
+
+class ApologyLimiter:
+    """Caps the apologies for failed updates per Telegram ID and minute (AC-17).
+
+    The other quotas fail together with Redis, so without this a user could make the bot answer
+    without limit. Every process counts for itself, and only the current minute is kept.
+    """
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings
+        self._minute = ""
+        self._counts: Counter[int] = Counter()
+
+    def allow(self, telegram_user_id: int) -> bool:
+        """Count one apology and tell whether it may be sent."""
+        minute = clock.now().strftime(_MINUTE_FORMAT)
+        if minute != self._minute:
+            self._minute = minute
+            self._counts.clear()
+        self._counts[telegram_user_id] += 1
+        limit = (self._settings or get_settings()).rate_limit_per_minute
+        return self._counts[telegram_user_id] <= limit
 
 
 class UpdateDeduper:

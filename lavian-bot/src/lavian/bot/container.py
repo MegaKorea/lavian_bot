@@ -52,9 +52,12 @@ class Container:
 
     async def close(self) -> None:
         try:
-            await self.redis.aclose()
+            self.extraction_queue.close()
         finally:
-            await self.engine.dispose()
+            try:
+                await self.redis.aclose()
+            finally:
+                await self.engine.dispose()
 
 
 def build_container(

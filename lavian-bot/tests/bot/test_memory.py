@@ -27,6 +27,7 @@ DONE = t("forget.done", Lang.VI)
 DELETED = t("memory.deleted_session_reset", Lang.VI)
 MEMORY_BUSY = t("memory_busy", Lang.VI)
 CANCELLED = t("forget.cancelled", Lang.VI)
+UNFINISHED = t("forget.unfinished", Lang.VI)
 GONE = t("memory.item_gone", Lang.VI)
 NOTHING_DELETED = {EXPIRED, CANCELLED, MEMORY_BUSY}
 
@@ -482,6 +483,34 @@ async def test_ac13_no_after_an_unfinished_deletion_does_not_deny_it(chat, monke
     # "Yes" still finishes it.
     assert await chat.press(question, data["Có"]) == [DONE]
     assert NOTHING_DELETED.isdisjoint(chat.bot.texts)
+
+
+@pytest.mark.parametrize("closed_by", ["time", "new question"])
+async def test_ac13_unfinished_deletion_after_its_question_closed_asks_to_send_forget(
+    chat,
+    monkeypatch,
+    advance_redis,  # noqa: F811
+    closed_by,
+):
+    question = await chat.open("/forget")
+    data = chat.buttons(question)
+    with monkeypatch.context() as patch:
+        patch.setattr(chat.memory, "delete_all", AsyncMock(side_effect=DB_ERROR))
+        assert await chat.press(question, data["Có"]) == [BUSY]
+    # While the question is open, "Yes" can still finish the deletion.
+    assert await chat.press(question, data["Không"]) == []
+    assert chat.bot.answers.await_args.kwargs["text"] == BUSY
+    if closed_by == "time":
+        advance_redis(121)
+    else:
+        await chat.open("/forget")
+    for label in ("Có", "Không"):
+        assert await chat.press(question, data[label]) == []
+        assert chat.bot.answers.await_args.kwargs["text"] == UNFINISHED
+    assert chat.ids_of() == [3, 2, 1]
+    assert NOTHING_DELETED.isdisjoint(chat.bot.texts)
+    assert await chat.confirm(await chat.open("/forget")) == [DONE]
+    assert chat.ids_of() == []
 
 
 async def test_ac13_forget_confirm_yes_deletes_all_and_snapshots(chat):

@@ -1,4 +1,8 @@
-"""AC-24 and AC-25 with the configured model: at least 90 % of the cases (opt-in, costs money)."""
+"""AC-24 and AC-25 with the configured model: at least 90 % of the cases (opt-in, costs money).
+
+With `LLM_EVAL_REVIEW_FILE` set, all replies are also written to that file, for the person who
+confirms the cases that only failed `answers_question`.
+"""
 
 import pytest
 
@@ -14,7 +18,9 @@ from tests.llm_eval.scoring import load_abbreviation_cases
 pytestmark = pytest.mark.llm_eval
 
 
-async def test_ac25_abbreviations(eval_config, open_user, pytestconfig) -> None:
+async def test_ac25_abbreviations(
+    eval_config, open_user, llm_gateway, review, pytestconfig
+) -> None:
     # One test, because the threshold applies to all cases together.
     cases = load_abbreviation_cases()
     results: list[AbbreviationResult] = []
@@ -22,5 +28,9 @@ async def test_ac25_abbreviations(eval_config, open_user, pytestconfig) -> None:
         SummaryTable("LLM eval: abbreviations", lambda: format_abbreviations(results))
     )
     for case in cases:
-        results.append(await run_abbreviation_case(case, eval_config.model_label, open_user))
+        results.append(
+            await run_abbreviation_case(
+                case, eval_config.model_label, open_user, llm_gateway, review
+            )
+        )
     require_rate(results, len(cases))

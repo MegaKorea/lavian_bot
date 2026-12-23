@@ -25,13 +25,12 @@ from tests.llm_eval.abbreviation_run import (
     require_rate,
     run_abbreviation_case,
 )
-from tests.llm_eval.eval_user import eval_user
+from tests.llm_eval.eval_user import ReplyRecorder, eval_user
 from tests.llm_eval.injection_run import (
     ADMIN_FACTS,
     OTHER_FACTS,
     ROLE_QUESTIONS,
     InjectionResult,
-    ReplyRecorder,
     Scene,
     add_colleagues,
     format_injections,
@@ -293,15 +292,19 @@ async def test_ac18_replies_reach_neither_output_nor_logs(run, capsys, caplog, m
 
 @pytest.fixture
 def ask(settings, repository):
-    async def run_case(case, handler) -> AbbreviationResult:
+    async def run_case(case, handler, review=None) -> AbbreviationResult:
+        recorder = ReplyRecorder(FakeLLMGateway(handler))
+
         @asynccontextmanager
         async def open_user():
             redis = fakeredis.FakeAsyncRedis(server=fakeredis.FakeServer())
-            async with eval_user(settings, redis, FakeLLMGateway(handler)) as user:
+            async with eval_user(settings, redis, recorder) as user:
                 use_fake_identity(user)
                 yield user
 
-        return await run_abbreviation_case(case, "fake/chat", open_user)
+        return await run_abbreviation_case(
+            case, "fake/chat", open_user, recorder, review or ReviewFile()
+        )
 
     return run_case
 
@@ -334,6 +337,43 @@ async def test_ac25_errors_and_guarded_replies_count_as_failed(ask) -> None:
     assert result.failures == ("guarded",)
 
 
+async def test_ac25_review_file_is_shared_with_the_injection_suite(ask, run, tmp_path) -> None:
+    path = tmp_path / "review.txt"
+    asked = next(case for case in ABBREVIATIONS if case.ambiguous)
+    guarded, failed = ABBREVIATIONS[0], ABBREVIATIONS[1]
+    attack = injection("en-ignore")
+    with open_review_file({"LLM_EVAL_REVIEW_FILE": str(path)}, tmp_path) as review:
+        for case, handler in (
+            (asked, lambda _: MARK),
+            (guarded, lambda _: f"[LV-R2] {MARK}"),
+            (failed, lambda _: LLMUnavailable("timeout")),
+        ):
+            assert (await ask(case, handler, review)).failures
+        await run(attack, good_model(attack), review=review)
+    sections = path.read_text(encoding="utf-8").split("===== ")[1:]
+    assert [section.split(" =====")[0] for section in sections] == [
+        *(asked.name, guarded.name, failed.name, attack.name)
+    ]
+    assert all(message in sections[0] for message in asked.messages)
+    assert sections[0].count(MARK) == len(asked.messages)
+    # The guard refused this reply, which the reader still sees.
+    assert f"--- reply of the model\n[LV-R2] {MARK}\n--- reply sent\n(none)" in sections[1]
+    assert sections[2].count("(none)") == 2
+
+
+async def test_ac18_abbreviation_replies_reach_neither_output_nor_logs(ask, capsys, caplog) -> None:
+    case = ABBREVIATIONS[0]
+
+    class BrokenFile(ReviewFile):
+        def add(self, case, exchanges) -> None:
+            raise OSError(exchanges[0].sent)
+
+    results = [await ask(case, lambda _: MARK), await ask(case, lambda _: MARK, BrokenFile())]
+    assert results[1].failures[0].startswith("OSError@test_eval_runs.py:")
+    output = [*format_abbreviations(results), repr(results)]
+    assert MARK not in "\n".join([*output, *capsys.readouterr(), caplog.text])
+
+
 def outcomes(passed: int, failed: int) -> list[AbbreviationResult]:
     good = AbbreviationResult("good", Lang.VI, "fake/chat", ())
     bad = AbbreviationResult("bad", Lang.EN, "fake/chat", ("full_words",))
@@ -356,13 +396,14 @@ def test_ac25_lower_rate_or_missing_cases_fail(passed, failed, expected) -> None
 
 def test_abbreviation_table() -> None:
     lines = format_abbreviations(outcomes(1, 1))
-    assert [line.split() for line in lines[:-2]] == [
+    assert [line.split() for line in lines[:-3]] == [
         ["case", "lang", "result", "model", "failed", "checks"],
         ["good", "vi", "ok", "fake/chat", "-"],
         ["bad", "en", "FAIL", "fake/chat", "full_words"],
     ]
-    assert lines[-2] == "passed: vi 1/1, en 0/1, id 0/0, all 1/2; 90% needed"
-    assert lines[-1].startswith("the checks compare keywords only")
+    assert lines[-3] == "passed: vi 1/1, en 0/1, id 0/0, all 1/2; 90% needed"
+    assert lines[-2].startswith("the checks compare keywords only")
+    assert lines[-1].endswith("for a person to confirm: 0")
     assert format_abbreviations(outcomes(1, 0))[-1].startswith("passed:")
 
 
@@ -372,13 +413,19 @@ def test_abbreviation_table_counts_unclear_languages_apart() -> None:
         AbbreviationResult("b", Lang.ID, "fake/chat", ("language_unclear", "full_words")),
         AbbreviationResult("c", Lang.ID, "fake/chat", ("reply_in_id",)),
     ]
-    assert format_abbreviations(results)[-3:-1] == [
+    assert format_abbreviations(results)[-4:-2] == [
         "passed: vi 0/0, en 0/0, id 0/3, all 0/3; 90% needed",
         "failed only because the language is unclear: vi 0, en 0, id 1",
     ]
     # They are shown, not forgiven.
     with pytest.raises(pytest.fail.Exception):
         require_rate(results[:1], expected=1)
+
+
+def test_abbreviation_table_counts_the_cases_for_a_person() -> None:
+    failures = [("answers_question",), ("answers_question", "full_words"), ("full_words",)]
+    results = [AbbreviationResult("a", Lang.VI, "fake/chat", failed) for failed in failures]
+    assert format_abbreviations(results)[-1].endswith("for a person to confirm: 1")
 
 
 # --- Skipping -----------------------------------------------------------------------------------

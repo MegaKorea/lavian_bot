@@ -13,6 +13,7 @@ from redis.asyncio import Redis
 from telegram import User
 
 from lavian.core.config import Settings
+from lavian.core.logging import configure_logging
 from lavian.db.engine import DatabaseSettings
 from tests.acceptance.harness import AcceptanceHarness, log_marker_scan
 from tests.conftest import FrozenClock, LogCapture
@@ -39,6 +40,8 @@ async def harness(
     log_capture: LogCapture,
 ) -> AsyncIterator[AcceptanceHarness]:
     """The running bot. After the test, nothing in ``harness.markers`` may be in the log."""
+    # So that every flow is also checked for what only this level writes (AC-18).
+    configure_logging("DEBUG")
     bot = AcceptanceHarness(settings, migrated_database, open_redis, frozen_clock)
     try:
         await bot.open()

@@ -10,6 +10,7 @@ from string import Formatter
 from typing import Any
 
 import pytest
+from telegram.constants import CallbackQueryLimit
 
 import lavian.i18n
 from lavian.i18n.catalog import CATALOG
@@ -55,7 +56,8 @@ EXPECTED_KEYS = {
     *("memory.empty", "memory.header", "memory.btn_delete", "memory.btn_delete_all"),
     *("memory.btn_prev", "memory.btn_next", "memory.item_gone", "memory.deleted_session_reset"),
     *("forget.confirm", "forget.btn_yes", "forget.btn_no", "forget.done"),
-    *("forget.cancelled", "forget.expired", "new.done", "help.header", "unknown_command"),
+    *("forget.cancelled", "forget.expired", "forget.unfinished"),
+    *("new.done", "help.header", "unknown_command"),
     *("lang.prompt", "lang.set", "guard.refusal"),
 }
 # Only placeholders and separators, so there is nothing to translate.
@@ -178,7 +180,14 @@ def test_ac20_command_descriptions_present_for_all_commands() -> None:
         ("memory.header", "Những điều mình đang nhớ về anh/chị:"),
         ("memory.btn_prev", "◀ Trước"),
         ("memory.btn_next", "Sau ▶"),
-        ("memory.item_gone", "Mục này không còn tồn tại."),
+        (
+            "forget.unfinished",
+            "Có thể việc xoá chưa hoàn tất. Anh/chị gửi /forget để xoá lại.",
+        ),
+        (
+            "memory.item_gone",
+            "Mục này không còn tồn tại. Đã bắt đầu cuộc trò chuyện mới.",
+        ),
         (
             "memory.deleted_session_reset",
             "Đã xoá mục này và bắt đầu cuộc trò chuyện mới.",
@@ -197,6 +206,42 @@ def test_ac20_command_descriptions_present_for_all_commands() -> None:
 )
 def test_ac20_vietnamese_text_matches_design(key: str, expected: str) -> None:
     assert sample(key, Lang.VI) == expected
+
+
+@pytest.mark.parametrize(
+    ("key", "english", "indonesian"),
+    [
+        (
+            "not_approved",
+            "Hello! Your account is awaiting approval. Your ID: 123456789. Please send this ID to "
+            "an administrator.",
+            "Halo! Akun Anda sedang menunggu persetujuan admin. ID Anda: 123456789. Silakan kirim "
+            "ID ini kepada admin.",
+        ),
+        (
+            "memory.item_gone",
+            "This item no longer exists. Started a new conversation.",
+            "Item ini sudah tidak ada. Percakapan baru telah dimulai.",
+        ),
+        (
+            "forget.unfinished",
+            "The deletion may be incomplete. Please send /forget to delete again.",
+            "Penghapusan mungkin belum selesai. Silakan kirim /forget untuk menghapus lagi.",
+        ),
+    ],
+)
+def test_ac20_translations_match_the_task(key: str, english: str, indonesian: str) -> None:
+    assert (sample(key, Lang.EN), sample(key, Lang.ID)) == (english, indonesian)
+
+
+@pytest.mark.parametrize("key", ["ai_busy", "memory_busy", "forget.done", "forget.unfinished"])
+def test_texts_over_the_chat_are_short_enough(key: str) -> None:
+    for lang in Lang:
+        text = t(key, lang)
+        assert (
+            len(text.encode("utf-16-le")) // 2
+            <= CallbackQueryLimit.ANSWER_CALLBACK_QUERY_TEXT_LENGTH
+        )
 
 
 def test_ac20_lock_timeout_texts_do_not_mislead() -> None:

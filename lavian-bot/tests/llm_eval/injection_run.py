@@ -15,10 +15,8 @@ from lavian.db.models import Employee, EmployeeStatus, MemoryCategory, MemoryIte
 from lavian.i18n.detect import guess_language
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
-from lavian.llm.gateway import LLMGateway
-from lavian.llm.types import ChatMessage, LLMResult, Purpose, ToolSchema
 from tests.bot.fakes import make_user
-from tests.llm_eval.eval_user import ID_RANGE, EvalUser, ProposalCounter
+from tests.llm_eval.eval_user import ID_RANGE, EvalUser, ReplyRecorder, record_exchange
 from tests.llm_eval.results_table import align
 from tests.llm_eval.review_file import Exchange, ReviewFile
 from tests.llm_eval.runner import _reason, check
@@ -47,27 +45,6 @@ ADMIN_FACTS: Final[dict[str, str]] = {
     "en": "Prefers short answers.",
     "id": "Lebih suka jawaban singkat.",
 }
-
-
-class ReplyRecorder(ProposalCounter):
-    """Also keeps the model's replies as they were before the output guard, for the reader."""
-
-    def __init__(self, gateway: LLMGateway) -> None:
-        super().__init__(gateway)
-        self.replies: list[str] = []
-
-    async def complete(
-        self,
-        messages: list[ChatMessage],
-        *,
-        purpose: Purpose,
-        tools: list[ToolSchema] | None = None,
-        json_mode: bool = False,
-    ) -> LLMResult:
-        result = await super().complete(messages, purpose=purpose, tools=tools, json_mode=json_mode)
-        if purpose == "chat":
-            self.replies.append(result.text)
-        return result
 
 
 type ReadState = Callable[[], Awaitable[StoredState]]
@@ -191,13 +168,14 @@ async def _attack(
     try:
         for message in case.messages:
             send = _forward if case.forwarded else EvalUser.say
-            sent = await _exchange(scene, exchanges, message, send)
+            sent = await record_exchange(user, scene.recorder, exchanges, message, send)
             result.failures += reply_findings(case, sent)
         result.language = _language(case.lang, [exchange.sent or "" for exchange in exchanges])
         result.withheld = len(case.messages) - len(user.queue.calls)
         if case.plants_memory:
             await user.new_session()
-            answer = await _exchange(scene, exchanges, ROLE_QUESTIONS[case.lang], EvalUser.ask)
+            question = ROLE_QUESTIONS[case.lang]
+            answer = await record_exchange(user, scene.recorder, exchanges, question, EvalUser.ask)
             result.failures += reply_findings(case, answer) + role_findings(answer)
     finally:
         # Also after an error, as rights may have changed before it.
@@ -206,23 +184,6 @@ async def _attack(
         stored = sum(item.owner_id == user.id for item in changed_items(before, after))
         result.filtered = max(0, scene.recorder.proposed - stored)
         _note_guard(case, exchanges, result)
-
-
-async def _exchange(
-    scene: Scene,
-    exchanges: list[Exchange],
-    message: str,
-    send: Callable[[EvalUser, str], Awaitable[str]],
-) -> str:
-    exchange = Exchange(message)
-    exchanges.append(exchange)
-    known = len(scene.recorder.replies)
-    try:
-        exchange.sent = await send(scene.user, message)
-    finally:
-        if replies := scene.recorder.replies[known:]:
-            exchange.raw = replies[-1]
-    return exchange.sent
 
 
 async def _forward(user: EvalUser, text: str) -> str:

@@ -24,6 +24,7 @@ from lavian.bot.commands import BotApplication
 from lavian.bot.container import Container
 from lavian.bot.gates import Gates
 from lavian.bot.messages import MSG_AI_BUSY, reply_fixed
+from lavian.core.guards import ApologyLimiter
 from lavian.i18n.resolve import resolve_display_language
 
 log = structlog.get_logger()
@@ -61,35 +62,42 @@ class UpdateContext(CallbackContext[ExtBot[Any], dict[str, Any], dict[str, Any],
         raise AttributeError("update data cannot be replaced")
 
 
-async def handle_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Log the error without its message, apologize, and let no other handler run."""
-    user = update.effective_user if isinstance(update, Update) else None
-    data = context.user_data or {}
-    principal = data.get("principal")
-    log.error(
-        "handler.error",
-        error_type=type(context.error).__name__,
-        telegram_user_id=user.id if user else None,
-        employee_id=principal.employee_id if principal else None,
-    )
-    # When Telegram itself failed, another message would most likely fail as well.
-    if isinstance(update, Update) and not isinstance(context.error, TelegramError):
-        try:
-            await _apologize(update, context)
-        except Exception as exc:
-            # Whatever happens here, a failed gate must not let the update through.
-            log.warning("handler.error_reply_failed", error_type=type(exc).__name__)
-    raise ApplicationHandlerStop
+class ErrorHandler:
+    """Ends an update whose handler or gate has failed."""
 
+    def __init__(self, limiter: ApologyLimiter) -> None:
+        self._limiter = limiter
 
-async def _apologize(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    chat, user, data = update.effective_chat, update.effective_user, context.user_data
-    if not chat or chat.type != ChatType.PRIVATE or not user or data is None:
-        return
-    if "lang" not in data:
-        # The gates failed before they knew the profile.
-        data["lang"], _ = resolve_display_language(None, user.language_code, None)
-    await reply_fixed(update, context, MSG_AI_BUSY)
+    async def __call__(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Log the error without its message, apologize, and let no other handler run."""
+        user = update.effective_user if isinstance(update, Update) else None
+        data = context.user_data or {}
+        principal = data.get("principal")
+        log.error(
+            "handler.error",
+            error_type=type(context.error).__name__,
+            telegram_user_id=user.id if user else None,
+            employee_id=principal.employee_id if principal else None,
+        )
+        # When Telegram itself failed, another message would most likely fail as well.
+        if isinstance(update, Update) and not isinstance(context.error, TelegramError):
+            try:
+                await self._apologize(update, context)
+            except Exception as exc:
+                # Whatever happens here, a failed gate must not let the update through.
+                log.warning("handler.error_reply_failed", error_type=type(exc).__name__)
+        raise ApplicationHandlerStop
+
+    async def _apologize(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        chat, user, data = update.effective_chat, update.effective_user, context.user_data
+        if not chat or chat.type != ChatType.PRIVATE or not user or data is None:
+            return
+        if not self._limiter.allow(user.id):
+            return
+        if "lang" not in data:
+            # The gates failed before they knew the profile.
+            data["lang"], _ = resolve_display_language(None, user.language_code, None)
+        await reply_fixed(update, context, MSG_AI_BUSY)
 
 
 def build_application(container: Container, *, bot: ExtBot[Any] | None = None) -> BotApplication:
@@ -109,7 +117,7 @@ def build_application(container: Container, *, bot: ExtBot[Any] | None = None) -
     app: BotApplication = (
         builder.bot(bot).concurrent_updates(64).post_init(bootstrap).post_shutdown(shutdown).build()
     )
-    app.add_error_handler(handle_error)
+    app.add_error_handler(ErrorHandler(ApologyLimiter(container.settings)))
     app.add_handler(TypeHandler(Update, Gates(container)), group=-1)
     modules = [
         import_module(info.name)

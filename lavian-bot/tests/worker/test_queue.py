@@ -2,7 +2,11 @@
 
 import asyncio
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -12,8 +16,8 @@ from kombu.exceptions import OperationalError
 from lavian.memory.long_term.enqueue import ExtractionQueue
 from lavian.memory.long_term.snapshots import ExtractionSnapshotStore
 from lavian.worker.celery_app import app
-from lavian.worker.queue import EXTRACT_TASK, CeleryExtractionQueue
-from tests.worker.conftest import MARK
+from lavian.worker.queue import EXTRACT_TASK, PUBLISHER_THREADS, CeleryExtractionQueue
+from tests.worker.conftest import MARK, eventually
 
 SESSION = UUID(int=7)
 
@@ -22,6 +26,7 @@ class FakeApp:
     def __init__(self, send=lambda: None) -> None:
         self.calls = []
         self.send = send
+        self.pool = SimpleNamespace(limit=10, resize=lambda limit, reset: None)
 
     def send_task(self, *args, **kwargs):
         self.calls.append((args, kwargs))
@@ -75,3 +80,65 @@ async def test_broker_error_reaches_the_caller():
 
     with pytest.raises(OperationalError):
         await CeleryExtractionQueue(FakeApp(fail)).enqueue(1, SESSION, 3)
+
+
+class HangingBroker(FakeApp):
+    """Every publish hangs until `release` is set."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        super().__init__(lambda: self.release.wait(10))
+
+    @property
+    def turns(self):
+        return sorted(kwargs["args"][2] for _, kwargs in self.calls)
+
+
+@pytest.fixture
+async def hanging():
+    """A queue whose threads are all taken: the broker, the queue and the publishes."""
+    broker = HangingBroker()
+    queue = CeleryExtractionQueue(broker)
+    first = [
+        asyncio.create_task(queue.enqueue(1, SESSION, turn))
+        for turn in range(1, PUBLISHER_THREADS + 1)
+    ]
+    await eventually(lambda: len(broker.calls) == PUBLISHER_THREADS)
+    yield broker, queue, first
+    broker.release.set()
+    await asyncio.gather(*first, return_exceptions=True)
+
+
+async def test_ac10_hanging_broker_leaves_asyncio_its_threads(hanging):
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+    async with asyncio.timeout(1):
+        assert await asyncio.to_thread(lambda: "free") == "free"
+
+
+async def test_ac10_publish_cancelled_while_waiting_is_never_sent(hanging):
+    broker, queue, first = hanging
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await queue.enqueue(1, SESSION, 98)
+    later = asyncio.create_task(queue.enqueue(1, SESSION, 99))
+    await asyncio.sleep(0)
+    broker.release.set()
+    await asyncio.gather(*first, later)
+    assert broker.turns == [*range(1, PUBLISHER_THREADS + 1), 99]
+
+
+async def test_ac10_close_waits_for_nothing_and_drops_what_waits(hanging):
+    broker, queue, first = hanging
+    waiting = asyncio.create_task(queue.enqueue(1, SESSION, 98))
+    await asyncio.sleep(0.01)
+    started = time.monotonic()
+    queue.close()
+    queue.close()
+    assert time.monotonic() - started < 0.5
+    with pytest.raises(RuntimeError):
+        await queue.enqueue(1, SESSION, 99)
+    broker.release.set()
+    await asyncio.gather(*first)
+    with suppress(asyncio.CancelledError):
+        await waiting
+    assert broker.turns == [*range(1, PUBLISHER_THREADS + 1)]

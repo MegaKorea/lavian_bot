@@ -279,8 +279,10 @@ class MemoryHandlers:
         """Answer a press that did nothing, but never deny a deletion made with this question."""
         progress = await self._confirmation.progress(request.owner, nonce)
         if progress is Deletion.STARTED:
-            # Its result is still to be reported, or it failed and "Yes" can finish it.
-            return t(MSG_AI_BUSY, request.lang)
+            # Its result is still to be reported, or it failed. Then "Yes" can finish it, but only
+            # while the question is open.
+            is_open = await self._confirmation.is_open(request.owner, nonce)
+            return t(MSG_AI_BUSY if is_open else "forget.unfinished", request.lang)
         if progress is None:
             await request.send(t("forget.expired", request.lang))
         await request.remove_buttons(message_id)

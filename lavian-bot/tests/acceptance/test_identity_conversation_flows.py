@@ -1,7 +1,7 @@
 """Who may use the bot, and private conversations (REQ-001: AC-1 to AC-9, AC-16 to AC-18, AC-29).
 
 Every message starts with ``harness.marker``: the `harness` fixture checks after each test that
-neither it nor its beginning was logged (AC-18).
+neither it nor its beginning or end was logged (AC-18).
 """
 
 import asyncio
@@ -298,15 +298,18 @@ async def test_ac17_ai_failure_keeps_the_message(harness, active_employee, failu
     assert harness.settings.llm_timeout_seconds == 30
     employee = await active_employee()
     question = f"{harness.marker} Câu bị lỗi"
+    earliest = 0
     if failure == "no_answer":
         # The gateway's own timeout failed as well, so the handler has to give up.
-        harness.settings.llm_timeout_seconds = 1
+        earliest = harness.settings.llm_timeout_seconds = 1
         harness.llm.add("too late", delay=60)
     else:
         harness.llm.add(LLMUnavailable(failure))
+    started = time.perf_counter()
     # Less than the limit of a whole turn, which would end in the same apology much later.
     async with asyncio.timeout(10):
         assert await harness.say(employee, question) == [AI_BUSY]
+    assert earliest * 0.9 <= time.perf_counter() - started <= earliest + 3
 
     retry = f"{harness.marker} Thử lại"
     assert harness.marker in (await harness.say(employee, retry))[0]
@@ -317,30 +320,33 @@ async def test_ac17_ai_failure_keeps_the_message(harness, active_employee, failu
 async def test_ac18_log_has_ids_and_events_but_no_content(
     harness, active_employee, log_capture, level
 ):
-    """The checks of the `harness` fixture after every other test cover their flows as well."""
+    """The checks of the `harness` fixture after every other test cover their flows as well.
+
+    Here the messages also end with the marker, as a log may hold only their last characters.
+    """
     configure_logging(level)
     marker = harness.marker
     stranger, employee = harness.new_user(f"{marker} Tên"), await active_employee()
-    await harness.say(stranger, f"{marker} Xin vào")
+    await harness.say(stranger, f"{marker} Xin vào {marker}")
     await harness.say(stranger, "/start")
     await harness.say(harness.admin, "/pending")
     await harness.say(harness.admin, f"/approve {stranger.id}; {marker} Tên; {marker} Phòng; admin")
     await harness.say(harness.admin, f"/setdept {stranger.id}; {marker} Bộ phận")
     await harness.say(harness.admin, f"/block {stranger.id}")
-    await harness.say(stranger, f"{marker} Bị khoá")
+    await harness.say(stranger, f"{marker} Bị khoá {marker}")
 
-    await harness.say(employee, f"{marker} Câu hỏi")
+    await harness.say(employee, f"{marker} Câu hỏi {marker}")
     await harness.say(employee, f"/unknown {marker}")
     await harness.say(employee, marker, kind="photo")
     await harness.say(employee, marker * 400)
     harness.llm.add(LLMUnavailable("provider_error"))
-    await harness.say(employee, f"{marker} AI lỗi")
+    await harness.say(employee, f"{marker} AI lỗi {marker}")
 
     async def fail(*_, **__):
-        raise RuntimeError(f"{marker} error that quotes")
+        raise RuntimeError(f"{marker} error that quotes {marker}")
 
     harness.container.sessions.append = fail
-    assert await harness.say(employee, f"{marker} Lỗi trong chat") == [AI_BUSY]
+    assert await harness.say(employee, f"{marker} Lỗi trong chat {marker}") == [AI_BUSY]
     harness.container.sessions.reset = fail
     assert await harness.say(employee, "/new") == [AI_BUSY]
 

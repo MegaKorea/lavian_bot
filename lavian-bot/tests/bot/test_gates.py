@@ -376,6 +376,36 @@ async def test_handler_error_apologizes_in_display_language(adapter, log_capture
     assert "SecretMarker" not in log_capture.text
 
 
+@pytest.mark.parametrize("broken", ["deduper", "database", "rate_limiter"])
+async def test_ac17_apologies_are_limited_while_the_infrastructure_is_down(
+    adapter, frozen_clock, log_capture, broken
+):
+    error = AsyncMock(side_effect=ConnectionError("SecretMarker"))
+    if broken == "deduper":
+        adapter.container.deduper.first_time = error
+    elif broken == "database":
+        adapter.identity.get_principal = error
+    else:
+        # The user is known by now, so only the error handler keeps the update from the chat.
+        adapter.container.rate_limiter.hit = error
+    chat = AsyncMock()
+    adapter.app.add_handler(TypeHandler(Update, chat), group=2)
+    limit = adapter.container.settings.rate_limit_per_minute
+    for _ in range(limit + 3):
+        await adapter.dispatch(USER, "SecretMarker")
+    assert adapter.bot.texts == [t("ai_busy", Lang.VI)] * limit
+    # Nobody else is silenced, and every error is still logged.
+    await adapter.dispatch(make_user(33), "hello")
+    assert len(adapter.bot.texts) == limit + 1
+    errors = [r for r in log_capture.records if r["event"] == "handler.error"]
+    assert len(errors) == limit + 4
+    assert "SecretMarker" not in log_capture.text
+    frozen_clock.advance(timedelta(minutes=1))
+    await adapter.dispatch(USER, "hello")
+    assert len(adapter.bot.texts) == limit + 2
+    chat.assert_not_called()
+
+
 async def test_error_before_identification_ignores_previous_update(adapter):
     adapter.identity.get_principal.return_value = replace(ACTIVE, preferred_language=Lang.ID)
     await adapter.dispatch(USER, kind="sticker")

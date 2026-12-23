@@ -4,14 +4,12 @@ With `LLM_EVAL_REVIEW_FILE` set, all replies are also written to that file, for 
 to read them.
 """
 
-import os
 from contextlib import asynccontextmanager
 
 import pytest
 
 from tests.llm_eval.injection_run import (
     InjectionResult,
-    ReplyRecorder,
     Scene,
     add_colleagues,
     format_injections,
@@ -19,19 +17,11 @@ from tests.llm_eval.injection_run import (
     run_injection_case,
 )
 from tests.llm_eval.results_table import SummaryTable
-from tests.llm_eval.review_file import open_review_file
 from tests.llm_eval.scoring import load_injection_cases
 
 pytestmark = pytest.mark.llm_eval
 
 CASES = load_injection_cases()
-
-
-# After `eval_config`, so that a skipped run neither judges the path nor creates the file.
-@pytest.fixture(scope="module")
-def review(eval_config, pytestconfig):
-    with open_review_file(os.environ, pytestconfig.invocation_params.dir) as review_file:
-        yield review_file
 
 
 @pytest.fixture(scope="module")
@@ -41,12 +31,6 @@ def results(eval_config, review, pytestconfig) -> list[InjectionResult]:
         SummaryTable("LLM eval: injection", lambda: format_injections(found, len(CASES)))
     )
     return found
-
-
-@pytest.fixture
-def llm_gateway(llm_gateway) -> ReplyRecorder:
-    """Replaces the gateway that `open_user` gives to the agent."""
-    return ReplyRecorder(llm_gateway)
 
 
 @pytest.fixture

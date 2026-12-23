@@ -1,7 +1,8 @@
-"""The local file with all replies of the injection cases, for the person who reads them (AC-28).
+"""The local file with all replies of the abbreviation and injection cases (AC-25, AC-28).
 
-Written only when `LLM_EVAL_REVIEW_FILE` is set. The file must stay on the reader's machine and is
-deleted after reading, so it is refused in CI and in any Git repository.
+It is for the person who reads them, and written only when `LLM_EVAL_REVIEW_FILE` is set. The file
+must stay on the reader's machine and is deleted after reading, so it is refused in CI and in any
+Git repository.
 """
 
 import os
