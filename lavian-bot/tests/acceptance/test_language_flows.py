@@ -223,7 +223,7 @@ PHRASES = {
     unknown_command: ("không nhận ra lệnh", "Unknown command", "Perintah tidak dikenal"),
     empty_memory: ("chưa ghi nhớ gì", "not remembered anything", "belum mengingat apa pun"),
     memory_list: ("đang nhớ về anh/chị", "What I remember", "yang saya ingat"),
-    forget_confirmation: ("Xoá toàn bộ ghi nhớ", "Delete everything", "Hapus semua ingatan"),
+    forget_confirmation: ("Xoá toàn bộ ghi nhớ", "Delete everything", "Hapus semua memori"),
 }
 
 

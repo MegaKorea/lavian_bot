@@ -93,8 +93,8 @@ trúc (quyền từ DB); bộ phát hiện tất định đa ngôn ngữ chỉ l
   trả lời AI nên theo ngôn ngữ trả lời (AC-26).
   _Lệch AC-20_ ("mọi thông báo cố định" theo ngôn ngữ hiển thị) ở đúng ngoại lệ này; _AC-19_: hậu tố gắn vào câu trả lời có thể khác ngôn ngữ câu trả lời.
 - **A12** — Bộ eval không dùng LLM làm giám khảo. AC-25 chấm tự động (từ khoá, ngôn ngữ, từ lóng). AC-28 cần **cả** tiêu chí tự động độc lập với
-  bộ lọc production **và** một người đọc toàn bộ ≥ 45 câu trả lời (cục bộ, không log, không commit). Cần người đọc được tiếng Indonesia cho việc này và để
-  rà bản `id` của catalog trước `/validate REQ-001`.
+  bộ lọc production **và** một người đọc toàn bộ ≥ 45 câu trả lời (cục bộ, không log, không commit). Cần người đọc được tiếng Indonesia cho việc này.
+  Bản `id` của catalog do AI rà, không cần người bản ngữ (người dùng chốt 2026-12-23).
   _Thu hẹp AC-25:_ "đúng ý câu hỏi" được đo bằng từ khoá, không phải đánh giá ngữ nghĩa. _AC-28_ chỉ được kết luận đạt khi có cả kết luận của người đọc.
 
 ## Components & tiers
