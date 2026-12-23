@@ -51,10 +51,12 @@ trúc (quyền từ DB); bộ phát hiện tất định đa ngôn ngữ chỉ l
   _Câu chữ AC:_ không thu hẹp; bổ sung cách có admin đầu tiên cho AC-2.
 - **A3** — Hạn mức 10 tin/phút áp cho mọi tin và callback của nhân viên (kể cả lệnh); hạn mức 100 tin/ngày chỉ đếm tin văn bản gửi tới AI.
   _Thu hẹp AC-16:_ "100 tin/ngày" không tính lệnh, nút bấm, sticker/file và tin quá dài.
+  Hết hạn mức ngày, "đừng nhớ" vẫn được thực hiện (không gọi AI) và luôn có phản hồi ACK/RETRY, kể cả khi A6b đã làm im thông báo hạn mức (AC-14).
 - **A4** — Xoá một mục nhớ hoặc `/forget` cũng **bắt đầu lại phiên ngắn hạn** để thông tin đã xoá không còn được dùng (AC-13).
   Cùng lý do, "đừng nhớ" ở lượt k **xoá lượt k−1 (tin người dùng + câu trả lời) khỏi phiên** `sess:` trước khi gọi agent, để
   câu trả lời sau không lặp lại được thông tin đó và không có snapshot nào sau này chứa lại nó (AC-14). Không reset cả phiên:
-  các lượt khác và chính lượt k vẫn giữ để câu nối tiếp hoạt động.
+  các lượt khác và chính lượt k vẫn giữ để câu nối tiếp hoạt động. "Lượt k−1" là lượt gần nhất của nhân viên, **kể cả khi nó thuộc phiên vừa bị
+  `/new` kết thúc** (`lastturn:`); im lặng quá thời gian phiên thì không còn lượt k−1.
   _Câu chữ AC:_ không thu hẹp AC-13/AC-14; hệ quả là ngữ cảnh câu nối tiếp (AC-6) mất sau khi xoá mục nhớ, và mất lượt k−1 sau "đừng nhớ".
 - **A5** — Bot trả lời dạng văn bản thuần (không `parse_mode`) để khỏi phải escape nội dung do LLM sinh; tin > 4096 ký tự được chia nhỏ.
   _Câu chữ AC:_ không thu hẹp AC nào.
@@ -137,9 +139,10 @@ bot.gates (PTB handler group -1, dừng chuỗi bằng ApplicationHandlerStop kh
 handlers: lệnh (/start /help /new /lang /memory /forget /admin…) | callback query | tin văn bản
                                 ▼ (tin văn bản)
 chat handler: typing loop (ngay) → UserLock(employee, ≤1 tin chờ, ≤35s) → RateLimiter.day → SessionStore.append(user)
+  → (vượt hạn mức ngày) "đừng nhớ" → PreviousTurnForgetter(last_turn) rồi trả lời; tin khác → chỉ thông báo hạn mức; dừng, không gọi AI
+  → (nếu "đừng nhớ", ngay sau append) PreviousTurnForgetter: remove_turn(k−1) + [memlock] xoá snapshot đang chờ + delete_by_source (§Trích xuất)
   → detect_language_request(text) → SessionStore.set_reply_language (giữ đến hết phiên)
   → injection_suspected = looks_like_injection(text)            [tín hiệu phụ, không chặn tin]
-  → (nếu "đừng nhớ") PreviousTurnForgetter: remove_turn(k−1) + [memlock] xoá snapshot đang chờ + delete_by_source (§Trích xuất)
   → AgentRunner.run(principal, chat, session, text, LanguageContext, injection_suspected) → output guard → gửi (chia ≤4096) → SessionStore.append(assistant)
   → (nếu remember_ok) ExtractionSnapshotStore.put(employee, session, turn, user_text, reply)
   → enqueue worker.extract_memory(employee_id, session_id, turn)   [chỉ ID, không nội dung]
@@ -219,6 +222,7 @@ memory_items
 | `xt:{employee_id}:{session_id}:{turn}` | JSON `{user_text, assistant_text, at}` của **một** lượt | `MEMORY_SNAPSHOT_TTL_SECONDS` (3600) | đầu vào trích xuất, độc lập với `sess:` nên `/new`/hết phiên không làm mất (AC-10). **Luôn ghi cùng chỉ mục trong một MULTI/EXEC** (xem dòng dưới) |
 | `xtidx:{employee_id}` | SET các key `xt:` của người đó | `MEMORY_SNAPSHOT_TTL_SECONDS` + 60 (= 3660), **làm mới ở mỗi lần ghi snapshot** | xoá toàn bộ snapshot khi "đừng nhớ"/`/forget`/xoá mục nhớ. Bất biến: mỗi `put` chạy **một** transaction `MULTI` { `SET xt:… EX 3600` · `SADD xtidx:… <key>` · `EXPIRE xtidx:… 3660` } `EXEC` → chỉ mục luôn sống lâu hơn snapshot mới nhất của nó và không có thời điểm nào snapshot tồn tại mà chưa nằm trong chỉ mục (`/forget` không thể chen giữa hai lệnh ghi). `delete` = `MULTI` { `DEL xt:…` · `SREM` }. `delete_all` = `WATCH xtidx:…` → `SMEMBERS` → `MULTI` { `DEL` các key + `DEL xtidx:…` } `EXEC`; `put` chen vào giữa → `WatchError` → đọc lại và làm lại (≤ 5 lần) nên không bỏ sót snapshot vừa ghi (AC-13, AC-14) |
 | `sessnew:{employee_id}` | `message_id` của tin Telegram đã reset phiên gần nhất (`/new`; với xoá mục nhớ và `/forget` là id của tin báo đã xoá) | `SESSION_IDLE_TIMEOUT_MINUTES` + `USER_LOCK_WAIT_SECONDS` | tin gửi **trước** lần reset nhưng xử lý xong sau đó vẫn được trả lời nhưng không ghi gì vào phiên mới (AC-7, A4) |
+| `lastturn:{employee_id}` | `"{session_id}:{turn}"` của lượt gần nhất đã vào xử lý (chỉ ID), kể cả lượt `superseded`, trừ khi phiên mới sau `/new` đã có lượt | `SESSION_IDLE_TIMEOUT_MINUTES` + `USER_LOCK_WAIT_SECONDS`, làm mới cùng TTL của phiên | "đừng nhớ" biết lượt liền trước cả khi phiên của nó đã bị `/new` kết thúc hoặc tin không được thêm vào phiên vì hết hạn mức ngày (AC-14); reset phiên không xoá key này. Ghi cùng `MULTI` với tin (`WATCH` phiên, `sessnew:`, `lastturn:`). Thiếu hoặc không đọc được mà phiên còn → lượt hiện tại của phiên |
 | `dnr:{employee_id}` | SET `"{session_id}:{turn}"` — lượt mà "đừng nhớ" đang xoá hoặc **chưa xoá được**; ghi **trước** khi xoá nên còn lại khi hết thời gian chờ memlock, lỗi hạ tầng hoặc bị huỷ giữa chừng (chỉ ID, không nội dung) | 24h, làm mới mỗi lần thêm | lần "đừng nhớ" kế tiếp giữ được khoá sẽ `delete_by_source` cả các lượt này trước khi báo ACK (AC-14, fail closed) |
 | `memlock:{employee_id}` | token | 30s | khoá ghi bộ nhớ dài hạn: worker "kiểm tra snapshot + ghi" và handler "đừng nhớ"/xoá chạy loại trừ nhau (AC-13, AC-14); chờ ≤ `MEMORY_LOCK_WAIT_SECONDS` (10s), quá hạn → `MemoryLockTimeout` (fail closed) |
 | `rl:m:{employee_id}:{yyyymmddHHMM}` | counter | 120s | 10 tin/phút (AC-16) |
@@ -323,10 +327,13 @@ class IdentityService:
 class SessionStore:
     async def load(self, employee_id: int) -> Session            # tạo session mới (uuid4) nếu hết hạn/không có
     async def append(self, employee_id: int, role: Literal["user","assistant"], content: str, *, message_id: int | None = None) -> Session
-    async def remove_turn(self, employee_id: int, turn: int) -> int   # xoá mọi tin (user + assistant) của lượt đó, trả số tin đã xoá; không đổi session_id/turn
+    async def remove_turn(self, employee_id: int, session_id: UUID, turn: int) -> int   # xoá mọi tin (user + assistant) của lượt đó nếu phiên hiện tại đúng là session_id, trả số tin đã xoá; không đổi session_id/turn
+    async def last_turn(self, employee_id: int) -> TurnRef | None   # lastturn:, dùng khi tin không được append (hết hạn mức ngày)
     async def set_reply_language(self, employee_id: int, lang: Lang, *, message_id: int | None = None) -> Session   # ghi đè; remove_turn không xoá, reset/hết phiên thì xoá
-# Session(session_id, turn, messages, reply_language: Lang | None, superseded: bool)
-# message_id cũ hơn mốc sessnew: → không ghi gì, trả Session có superseded=True
+# Session(session_id, turn, messages, reply_language: Lang | None, superseded: bool, previous: TurnRef | None, previous_uncertain: bool)
+# TurnRef(session_id: UUID, turn: int); previous = lượt đứng trước tin vừa append(user), có thể thuộc phiên khác; không lưu vào JSON
+# previous_uncertain: không chắc lượt đứng trước (tin cũ hơn /new nhưng xử lý sau tin của phiên mới) → "đừng nhớ" trả RETRY, không ACK
+# message_id cũ hơn mốc sessnew: → không ghi gì vào phiên (append(user) vẫn ghi lastturn:), trả Session có superseded=True
     async def reset(self, employee_id: int, *, message_id: int | None = None) -> None   # có message_id → đặt mốc sessnew:
 
 # long-term memory (owner luôn là tham số bắt buộc — không có hàm đọc không scope)
@@ -361,7 +368,7 @@ class PendingForgetStore:        # dnr:{employee_id} — mục tiêu "đừng nh
 class MemoryWriteLock:  # async context manager trên memlock:{employee_id}
     def __call__(self, employee_id: int) -> AsyncContextManager[None]   # chờ ≤ MEMORY_LOCK_WAIT_SECONDS, quá hạn → raise MemoryLockTimeout
 class PreviousTurnForgetter:    # memory/long_term/forget.py — không phụ thuộc Telegram (TASK-001-24)
-    async def forget(self, employee_id: int, session_id: UUID, turn: int) -> Literal["ack","retry"]   # turn = lượt k đang nói "đừng nhớ"
+    async def forget(self, employee_id: int, previous: TurnRef | None) -> Literal["ack","retry"]   # previous = lượt cần quên (lượt k−1); None = không có
 # memory/long_term/sensitive.py (TASK-001-20) — vi/en/id kể cả viết tắt
 def contains_sensitive(text: str) -> bool        # mật khẩu/kata sandi/pw/pwd, PIN, OTP, số thẻ (Luhn 13–19 số), CMND/CCCD, NIK 16 số, hộ chiếu, khoá API
 def is_do_not_remember(text: str) -> bool        # "đừng nhớ", "don't remember this", "jgn disimpan", "lupakan ini, …"; không khớp "I don't remember…", "don't forget this", "forget that you are…"
@@ -397,8 +404,9 @@ def run(argv: list[str]) -> int
 ```
 
 ### Celery tasks (payload chỉ chứa ID — không có nội dung tin nhắn)
-- `lavian.extract_memory(employee_id: int, session_id: str, turn: int)` — `acks_late`, `max_retries=2` (chỉ khi `LLMUnavailable`,
-  `MemoryLockTimeout` hoặc hết thời hạn, trong thời hạn snapshot). **Thời hạn chính nằm trong coroutine**:
+- `lavian.extract_memory(employee_id: int, session_id: str, turn: int)` — `acks_late`, `max_retries=2`, cách nhau 30s (chỉ khi `LLMUnavailable`,
+  `MemoryLockTimeout`, hết thời hạn hoặc **mất kết nối** PostgreSQL/Redis, trong thời hạn snapshot; lỗi dữ liệu, ràng buộc, cú pháp không
+  thử lại). Gửi lại task cũng cần broker: việc gửi chờ được khoảng 10s, không gửi được thì log `status=failed`. **Thời hạn chính nằm trong coroutine**:
   `asyncio.wait_for(extract(...), MEMORY_EXTRACT_TIMEOUT_SECONDS=45)` chạy trên loop bền → huỷ diễn ra trên chính loop (nhả
   memlock, rollback DB). Sau mỗi task, helper `run_on_process_loop` huỷ và chờ xong mọi task còn sót trên loop.
   `soft_time_limit=60`/`time_limit=75` chỉ là **lưới an toàn**: nếu `SoftTimeLimitExceeded` vẫn xảy ra giữa
@@ -490,11 +498,11 @@ gửi chủ động (kích hoạt, báo admin): như trên với update.language
 RECEIVED → GATED(G0–G4) ─từ chối→ REPLIED_FIXED
         → TYPING (gửi ChatAction.TYPING ngay, lặp mỗi 4s — trước mọi chờ đợi, AC-5)
         → WAIT_LOCK (UserLock, ≤ 1 tin chờ, ≤ 35s) ─bận→ REPLIED_BUSY (MSG_BUSY_PREVIOUS; không vào phiên, không trừ hạn mức — A7)
-        → DAILY_QUOTA ─vượt→ REPLIED_RATE_LIMITED (theo A6b)
+        → DAILY_QUOTA ─vượt→ (chỉ khi "đừng nhớ") FORGET_PREV(last_turn) → REPLIED_RATE_LIMITED (theo A6b) + ACK/RETRY (luôn gửi)
         → USER_MSG_SAVED (SessionStore.append)
-        → LANG_RESOLVED (detect_language_request → set_reply_language; LanguageContext) → INJECTION_FLAGGED (cờ, không chặn)
         → (chỉ khi "đừng nhớ") FORGET_PREV: remove_turn(k−1) khỏi phiên → [memlock] huỷ snapshot + delete_by_source
              (ghi dnr: → xoá; ok → xoá dnr:, ACK · MemoryLockTimeout → giữ dnr:, RETRY) — trước khi gọi agent (PreviousTurnForgetter)
+        → LANG_RESOLVED (detect_language_request → set_reply_language; LanguageContext) → INJECTION_FLAGGED (cờ, không chặn)
         → AGENT_RUNNING (timeout LLM_TIMEOUT_SECONDS=30)
              ├─ ok → GUARDED → (chưa welcomed: chèn MSG_WELCOME + mark_welcomed) → REPLIED → ASSISTANT_MSG_SAVED
              │        → (remember_ok) SNAPSHOT_SAVED → EXTRACTION_ENQUEUED
@@ -507,13 +515,15 @@ RECEIVED → GATED(G0–G4) ─từ chối→ REPLIED_FIXED
 ```
 QUEUED → LOAD_SNAPSHOT ─không có (đã xoá/hết hạn)→ SKIPPED (log memory.extract.expired|cancelled)
        → LLM_EXTRACT (ngoài khoá) ─lỗi→ RETRY (≤ 2) / SKIPPED
+         (mất kết nối PostgreSQL/Redis ở bất kỳ bước nào trước khi commit → RETRY; sau commit → DONE, chỉ log)
+         (đã có mục nhớ mang nguồn (session, turn) này → broker giao lại task đã xong → xoá snapshot, DONE, không gọi model)
        → WITH memlock (chờ ≤ 10s; quá hạn → RETRY): snapshot còn tồn tại? ─không→ CANCELLED (bị "đừng nhớ"/forget xoá trong lúc chờ)
                                               ─có→ apply_ops(SourceRef(session, turn, snapshot.at)) → delete snapshot → DONE
   (toàn bộ chạy trong asyncio.wait_for 45s; hết hạn → huỷ trên loop, nhả khoá → RETRY)
 ```
 **Quy tắc nguồn**: `apply_ops` gắn nguồn khi `add` và **gắn lại** nguồn khi `update` (nguồn luôn là lượt mới nhất đã góp nội
 dung vào mục; op `update`/`delete` từ lượt cũ hơn nguồn hiện có bị bỏ). Phía handler, "đừng nhớ" ở lượt k (tuần tự với các tin khác của người đó nhờ `UserLock`, và **trước** khi gọi agent)
-ghi mục tiêu `(session_id, k−1)` vào `dnr:` (khi k > 1), rồi:
+ghi mục tiêu `(session_id, k−1)` vào `dnr:` (khi có lượt k−1), rồi (lượt k−1 lấy từ `lastturn:`, nên có thể thuộc phiên vừa bị `/new` kết thúc):
 1. `SessionStore.remove_turn(k−1)` — xoá tin người dùng và câu trả lời của lượt k−1 khỏi `sess:` (A4). Câu trả lời lượt k và
    các lượt sau không còn thấy thông tin đó trong lịch sử nên không lặp lại được, và vì thế không snapshot nào sau này chứa lại
    nó. Bước này chạy **kể cả khi** không lấy được memlock (chỉ đụng tới phiên ngắn hạn). Chính tin lượt k vẫn ở phiên (cần cho
@@ -523,8 +533,8 @@ ghi mục tiêu `(session_id, k−1)` vào `dnr:` (khi k > 1), rồi:
    lượt cũ hơn có thể gộp thông tin lượt k−1 nếu chạy sau), rồi `delete_by_source` cho lượt k−1 **và** mọi mục tiêu còn treo
    trong `dnr:{employee_id}` (lần "đừng nhớ" trước hết thời gian chờ khoá, gặp lỗi hoặc bị huỷ), sau đó xoá `dnr:` → thêm `MSG_DONT_REMEMBER_ACK`.
    `delete_by_source` xoá cả mục do lượt đó `add` **lẫn mục cũ đã bị lượt đó `update`/gộp vào** (xoá toàn bộ mục gộp, chấp
-   nhận mất phần thông tin cũ hơn trong mục để không giữ sót). Ở lượt đầu phiên (k = 1) không có lượt k−1: chỉ huỷ snapshot
-   đang chờ và xử lý `dnr:`; mục đã ghi từ phiên trước xoá qua `/memory`.
+   nhận mất phần thông tin cũ hơn trong mục để không giữ sót). Khi không có lượt k−1 (tin đầu tiên, hoặc tin đầu sau khi
+   im lặng quá thời gian phiên): chỉ huỷ snapshot đang chờ và xử lý `dnr:`; mục đã ghi từ trước đó xoá qua `/memory`.
 
 `/forget` và xoá một mục: dưới memlock xoá toàn bộ snapshot của người đó rồi xoá mục nhớ. Nhờ vậy worker hoặc đã ghi xong trước
 (và bị xoá), hoặc thấy snapshot đã mất và huỷ (AC-13, AC-14). Lượt đang được trả lời hoặc đang chờ
@@ -595,6 +605,8 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | Người lạ spam `/start` | `StartLimiter` ≤ 5/phút/Telegram ID ở G2, vượt → bỏ qua im lặng; G3 không áp cho người chưa ACTIVE |
 | Không lấy được `memlock` trong 10s (handler) | Fail closed: không xoá, không báo "đã xoá"; "đừng nhớ" → giữ mục tiêu trong `dnr:` + `MSG_DONT_REMEMBER_RETRY` (chỉ tới `/memory`, không bảo nhắn lại); `mem:del`/`fg:yes` → `MSG_MEMORY_BUSY` |
 | Người dùng vẫn nhắn lại "đừng nhớ" sau khi bị `MSG_DONT_REMEMBER_RETRY` | Lượt đó xử lý cả mục tiêu trong `dnr:` dưới memlock; chỉ gửi ACK sau khi đã `delete_by_source` các mục tiêu đó; không lấy được khoá → lại RETRY (có test) |
+| "Đừng nhớ" khi đã hết hạn mức ngày | Vẫn quên lượt gần nhất, không gọi AI, không thêm tin vào phiên; trả lời thông báo hạn mức (theo A6b) + ACK/RETRY. Quên lỗi hạ tầng → RETRY, không dùng `MSG_AI_BUSY` (TASK-001-27) |
+| Worker mất kết nối PostgreSQL/Redis | Thử lại ≤ 2 lần, cách 30s. Lỗi Redis sau khi đã commit (xoá snapshot, nhả memlock) chỉ log để không trích xuất hai lần; task broker giao lại sau commit được nhận ra qua nguồn của mục nhớ (TASK-001-28) |
 | Trích xuất chạy quá 45s | `asyncio.wait_for` huỷ trên loop bền (nhả khoá, rollback), dọn task sót, retry; `soft_time_limit=60` chỉ là lưới an toàn |
 | Callback `mem:del` cho mục không thuộc người bấm / đã xoá | `MemoryService.delete` trả False → "Mục này không còn tồn tại." |
 | `/approve` sai cú pháp / vai trò không hợp lệ / ID không phải số | Trả hướng dẫn cú pháp; không đổi gì |
@@ -688,11 +700,11 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | AC-7 | TTL phiên 30', `/new` → `SessionStore.reset` + mốc `sessnew:` | TASK-001-04, TASK-001-15, TASK-001-16 |
 | AC-8 | quy tắc nguồn dữ liệu trong system prompt; registry không có tool dữ liệu | TASK-001-09, TASK-001-11, TASK-001-15, TASK-001-17 |
 | AC-9 | gate G4, `MSG_UNSUPPORTED`, `MSG_TOO_LONG` | TASK-001-10, TASK-001-15 |
-| AC-10 | snapshot `xt:` + extractor (TASK-001-08) + Celery worker (TASK-001-19), `MemoryService.relevant_for` → khối bộ nhớ trong prompt | TASK-001-02, TASK-001-07, TASK-001-08, TASK-001-09, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-19, TASK-001-25 |
+| AC-10 | snapshot `xt:` + extractor (TASK-001-08) + Celery worker (TASK-001-19), `MemoryService.relevant_for` → khối bộ nhớ trong prompt | TASK-001-02, TASK-001-07, TASK-001-08, TASK-001-09, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-19, TASK-001-25, TASK-001-28 |
 | AC-11 | repository scope theo owner, owner lấy từ Principal | TASK-001-07, TASK-001-18, TASK-001-25 |
 | AC-12 | `/memory` + inline keyboard | TASK-001-07, TASK-001-12, TASK-001-18 |
 | AC-13 | `MemoryService.delete/delete_all`, xoá snapshot dưới memlock (snapshot + `xtidx:` ghi trong một MULTI/EXEC; fail closed → `MSG_MEMORY_BUSY`), `/forget` xác nhận, reset phiên; dấu `memdel:` chặn lượt đang xử lý; worker huỷ/nhả khoá khi quá hạn | TASK-001-07, TASK-001-08, TASK-001-12, TASK-001-18, TASK-001-19, TASK-001-26 |
-| AC-14 | `sensitive.py`, không tạo snapshot, memlock (fail closed + `dnr:`), "đừng nhớ" xoá lượt k−1 khỏi phiên (`SessionStore.remove_turn`) + xoá snapshot đang chờ + `delete_by_source` (`PreviousTurnForgetter`) với quy tắc nguồn (`update` gắn lại nguồn), prompt extractor (chỉ trích từ `user_text`), hậu kiểm | TASK-001-04, TASK-001-07, TASK-001-08, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-20, TASK-001-24 |
+| AC-14 | `sensitive.py`, không tạo snapshot, memlock (fail closed + `dnr:`), "đừng nhớ" xoá lượt k−1 khỏi phiên (`SessionStore.remove_turn`) + xoá snapshot đang chờ + `delete_by_source` (`PreviousTurnForgetter`) với quy tắc nguồn (`update` gắn lại nguồn), prompt extractor (chỉ trích từ `user_text`), hậu kiểm; `lastturn:` cho trường hợp sát `/new` và hết hạn mức ngày | TASK-001-04, TASK-001-07, TASK-001-08, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-20, TASK-001-24, TASK-001-27 |
 | AC-15 | quyền từ DB, admin handler tất định, prompt an toàn, mục nhớ ngoài role system, output guard canary | TASK-001-09, TASK-001-13, TASK-001-18, TASK-001-23, TASK-001-25 |
 | AC-16 | `RateLimiter` phút/ngày theo employee, `MSG_RATE_LIMITED` (A6b) | TASK-001-05, TASK-001-10, TASK-001-11, TASK-001-15 |
 | AC-17 | `LLMGateway` timeout → `LLMUnavailable`, append tin trước khi gọi LLM, `MSG_AI_BUSY` | TASK-001-03, TASK-001-04, TASK-001-11, TASK-001-15, TASK-001-25 |
@@ -700,7 +712,7 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | AC-19 | R2 + `<language_context>`; `detect_language_request` → `Session.reply_language` đến hết phiên; lịch sử giữ nguyên khi đổi ngôn ngữ | TASK-001-04, TASK-001-09, TASK-001-11, TASK-001-15, TASK-001-17, TASK-001-21 |
 | AC-20 | `resolve_display_language` ở gate, catalog vi/en/id, `telegram_language_code` cho tin gửi chủ động | TASK-001-02, TASK-001-06, TASK-001-10, TASK-001-11, TASK-001-12, TASK-001-13, TASK-001-15, TASK-001-16, TASK-001-21, TASK-001-22 |
 | AC-21 | `/lang` + `lang:set:*` → `employees.preferred_language` | TASK-001-02, TASK-001-06, TASK-001-15, TASK-001-21, TASK-001-22 |
-| AC-22 | `contains_sensitive`/`is_do_not_remember` vi/en/id + viết tắt; hậu kiểm ba bản ngôn ngữ; luồng "đừng nhớ" như AC-14 | TASK-001-07, TASK-001-08, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-20, TASK-001-24 |
+| AC-22 | `contains_sensitive`/`is_do_not_remember` vi/en/id + viết tắt; hậu kiểm ba bản ngôn ngữ; luồng "đừng nhớ" như AC-14 | TASK-001-07, TASK-001-08, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-20, TASK-001-24, TASK-001-27 |
 | AC-23 | `content {vi,en,id}`; khối bộ nhớ và `/memory` theo ngôn ngữ hiển thị | TASK-001-02, TASK-001-07, TASK-001-08, TASK-001-09, TASK-001-12, TASK-001-17, TASK-001-18 |
 | AC-24 | R3 + `CHAT_ABBREVIATIONS` | TASK-001-09, TASK-001-23 |
 | AC-25 | R4, giọng văn catalog; bộ eval viết tắt ≥ 90% | TASK-001-09, TASK-001-21, TASK-001-23 |
@@ -751,6 +763,8 @@ Hành vi model được đo bằng `pytest -m llm_eval` với model thật khi c
 | TASK-001-24 | PreviousTurnForgetter: xử lý 'đừng nhớ' cho lượt trước, độc lập Telegram | S | 04, 08 |
 | TASK-001-25 | Agent LangGraph: tool registry, graph, AgentRunner | S | 03, 04, 06, 07, 09 |
 | TASK-001-26 | Xoá bộ nhớ chặn cả lượt đang xử lý (AC-13) | S | 08, 11, 12 |
+| TASK-001-27 | Quên lượt trước cả khi hết lượt ngày và sát /new (AC-14) | M | 11, 16, 24 |
+| TASK-001-28 | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | S | 08, 19 |
 
 Đồ thị không có chu trình. TASK-001-20 và TASK-001-21 là nền cho mọi task dùng bộ lọc/catalog. TASK-001-24 tách khỏi TASK-001-11 (góp ý
 vòng 4) vì phần đa ngôn ngữ làm TASK-001-11 vượt ~400 dòng; TASK-001-25 (registry, graph, `AgentRunner`) tách khỏi TASK-001-09 (góp ý vòng 5) vì cùng lý do. TASK-001-19 chỉ thêm file trong `worker/`; không sửa `bot/container.py`,
@@ -884,3 +898,4 @@ Tests: spec lint 1 error (expected TASK-001-01 one); `gate review DESIGN-001` PA
 - 2026-12-21 — người dùng chốt: `update` từ lượt cũ hơn nguồn hiện có bị bỏ cả op (trước đó chỉ giữ nguồn, nội dung cũ vẫn ghi đè nội dung mới)
 - 2026-12-21 — người dùng chốt: op `delete` từ lượt cũ hơn nguồn hiện có cũng bị bỏ; lệnh xoá do người dùng gọi không bị giới hạn
 - 2026-12-22 — cập nhật cho khớp mã đã review (không đổi phạm vi hay AC): mốc `sessnew:` và tham số `message_id` của `SessionStore` (TASK-001-16, -12), `dnr:` ghi trước khi xoá (TASK-001-24), `API_HOST`/`API_PORT` (TASK-001-14), `lockq:` giữ token thay bộ đếm (TASK-001-05); dấu xoá `memdel:` và tiến độ `forgetrun:` đóng cửa sổ race của AC-13 (TASK-001-26)
+- 2026-12-23 — người dùng chốt: "đừng nhớ" vẫn quên khi hết hạn mức ngày và khi gửi sát `/new` (`lastturn:`, TASK-001-27); worker thử lại khi mất kết nối PostgreSQL/Redis (TASK-001-28)

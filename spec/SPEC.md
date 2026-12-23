@@ -4,12 +4,12 @@ Single source of truth for what is planned, in progress and true. The tables bel
 frontmatter of every file in `spec/` by `node scripts/spec.mjs index` (run automatically after each spec edit).
 
 <!-- AUTO-INDEX:START -->
-_Generated 2026-12-22 — do not edit between the markers._
+_Generated 2026-12-23 — do not edit between the markers._
 
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 21/26 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 21/28 |
 
 ### Designs
 | ID | REQ | Status |
@@ -45,6 +45,8 @@ _Generated 2026-12-22 — do not edit between the markers._
 | [TASK-001-24](tasks/TASK-001-24.md) | PreviousTurnForgetter: xử lý 'đừng nhớ' cho lượt trước, độc lập Telegram | lavian-bot | S | TASK-001-04, TASK-001-08 | `done` |
 | [TASK-001-25](tasks/TASK-001-25.md) | Agent LangGraph: tool registry, graph, AgentRunner | lavian-bot | S | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-09 | `done` |
 | [TASK-001-26](tasks/TASK-001-26.md) | Xoá bộ nhớ chặn cả lượt đang xử lý (AC-13) | lavian-bot | S | TASK-001-08, TASK-001-11, TASK-001-12 | `done` |
+| [TASK-001-27](tasks/TASK-001-27.md) | Quên lượt trước cả khi hết lượt ngày và sát /new (AC-14) | lavian-bot | M | TASK-001-11, TASK-001-16, TASK-001-24 | `reviewed` |
+| [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `reviewed` |
 
 ### Test plans
 | ID | Task | Status |
