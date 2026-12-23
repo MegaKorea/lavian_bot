@@ -8,7 +8,12 @@ from typing import Any, Final
 from uuid import UUID
 
 import structlog
-from celery.exceptions import SoftTimeLimitExceeded  # type: ignore[import-untyped]
+from celery.exceptions import (  # type: ignore[import-untyped]
+    Reject,
+    Retry,
+    SoftTimeLimitExceeded,
+)
+from kombu.exceptions import OperationalError
 
 from lavian.llm.gateway import LLMUnavailable
 from lavian.memory.long_term.snapshots import MemoryLockTimeout
@@ -20,6 +25,7 @@ from lavian.worker.celery_app import (
     drain_loop,
     worker_services,
 )
+from lavian.worker.errors import is_connection_error
 from lavian.worker.queue import EXTRACT_TASK
 
 log = structlog.get_logger()
@@ -27,6 +33,10 @@ log = structlog.get_logger()
 EXTRACT_MAX_RETRIES: Final = 2
 # As long as a lost `memlock` lives; all attempts are well within the life of a snapshot.
 RETRY_DELAY_SECONDS: Final = 30
+# Sending a retry needs the broker, which may be lost together with what made the attempt fail.
+# After an attempt of MEMORY_EXTRACT_TIMEOUT_SECONDS, this still ends before the soft limit.
+RETRY_SEND_SECONDS: Final = 12
+RETRY_SEND_INTERVAL_SECONDS: Final = 1
 PURGE_TIMEOUT_SECONDS: Final = 300
 
 
@@ -49,13 +59,68 @@ def run_on_process_loop[T](coro: Coroutine[Any, Any, T], timeout: float) -> T:
 
 
 def _soft_limit_reached(started: float) -> bool:
-    """Tell whether the soft limit must have interrupted the model call.
+    """Tell whether the soft limit must have interrupted the attempt.
 
-    The gateway turns every error into `LLMUnavailable`, also `SoftTimeLimitExceeded`. A genuine
-    failure cannot come this late: the task's own timeout is shorter. One second is allowed for
-    Celery having started to count earlier.
+    The gateway turns every error into `LLMUnavailable`, also `SoftTimeLimitExceeded`, and so does
+    redis-py with its `ConnectionError` while it connects. A genuine failure cannot come this
+    late: the task's own timeout is shorter. One second is allowed for Celery having started to
+    count earlier.
     """
     return time.monotonic() - started >= EXTRACT_SOFT_LIMIT_SECONDS - 1
+
+
+def _temporary_failure(error: Exception) -> str | None:
+    """Return the log event of a failure that may be gone after a while, None for any other."""
+    # `MemoryLockTimeout` is a `TimeoutError` too, but nothing had been running too long.
+    if isinstance(error, TimeoutError) and not isinstance(error, MemoryLockTimeout):
+        return "memory.extract.timeout"
+    if isinstance(error, LLMUnavailable | MemoryLockTimeout) or is_connection_error(error):
+        return "memory.extract.unavailable"
+    return None
+
+
+def _send_retry(task: Any, error: Exception, started: float) -> Retry:
+    """Send the next attempt to the broker, waiting for it if it is unreachable for a moment.
+
+    `Task.retry` raises `Reject` if it cannot send, after which Celery drops the task. A longer
+    retry policy does not help: Celery gives up after the connection timeout of 4 seconds.
+    """
+    # Bounded by the soft limit here as well, because not every pool enforces it.
+    give_up_at = min(time.monotonic() + RETRY_SEND_SECONDS, started + EXTRACT_SOFT_LIMIT_SECONDS)
+    while True:
+        try:
+            return task.retry(
+                exc=error,
+                countdown=RETRY_DELAY_SECONDS,
+                retry_policy={"max_retries": 0},
+                throw=False,
+            )
+        except Reject as rejected:
+            unreachable = isinstance(rejected.reason, OperationalError)
+            if not unreachable or time.monotonic() >= give_up_at:
+                raise
+        time.sleep(RETRY_SEND_INTERVAL_SECONDS)
+
+
+def _end_failed_attempt(task: Any, error: Exception, started: float, task_log: Any) -> None:
+    """Raise what ends an attempt that `error` has stopped, after logging how it ends."""
+    event = _temporary_failure(error)
+    if event is None:
+        raise error
+    if not isinstance(error, TimeoutError) and _soft_limit_reached(started):
+        task_log.error("memory.extract.soft_limit", status="failed")
+        return
+    retry = None
+    if task.request.retries < task.max_retries:
+        try:
+            retry = _send_retry(task, error, started)
+        except (Reject, SoftTimeLimitExceeded) as unsent:
+            reason = unsent.reason if isinstance(unsent, Reject) else unsent
+            task_log.error(
+                "memory.extract.retry_not_sent", error_type=type(reason).__name__, status="failed"
+            )
+    task_log.warning(event, error_type=type(error).__name__, status="retry" if retry else "failed")
+    raise retry or error
 
 
 @app.task(  # type: ignore[untyped-decorator]
@@ -80,18 +145,8 @@ def extract_memory(self: Any, employee_id: int, session_id: str, turn: int) -> N
         )
     except SoftTimeLimitExceeded:
         task_log.error("memory.extract.soft_limit", status="failed")
-    except (LLMUnavailable, TimeoutError) as error:
-        if isinstance(error, LLMUnavailable) and _soft_limit_reached(started):
-            task_log.error("memory.extract.soft_limit", status="failed")
-            return
-        # `MemoryLockTimeout` is a `TimeoutError` too, but nothing had been running too long.
-        timed_out = isinstance(error, TimeoutError) and not isinstance(error, MemoryLockTimeout)
-        task_log.warning(
-            "memory.extract.timeout" if timed_out else "memory.extract.unavailable",
-            error_type=type(error).__name__,
-            status="retry" if self.request.retries < self.max_retries else "failed",
-        )
-        raise self.retry(exc=error, countdown=RETRY_DELAY_SECONDS) from error
+    except Exception as error:
+        _end_failed_attempt(self, error, started, task_log)
 
 
 # Without the limits of the extraction: they are shorter than this task's own timeout.

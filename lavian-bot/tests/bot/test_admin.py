@@ -59,7 +59,7 @@ class TestAdmin:
         assert person.status == EmployeeStatus.ACTIVE and person.department == "Kinh doanh"
 
     async def test_ac3_block_then_next_message_blocked(
-        self, reply, active, identity, fake_redis, settings
+        self, harness, reply, active, identity, fake_redis, settings
     ):
         store = SessionStore(fake_redis, settings)
         identity.on_status_changed = store.reset
@@ -69,12 +69,11 @@ class TestAdmin:
                 f"admin.{command}.done", Lang.VI, telegram_id=22
             )
             assert not (await store.load(active.employee_id)).messages
-            text = await reply(STAFF, "start", "")
-            assert text == (
-                t("blocked", Lang.ID)
-                if command == "block"
-                else t("welcome", Lang.ID, full_name="An")
-            )
+            if command == "block":
+                harness.bot.messages.reset_mock()
+                await harness.dispatch(STAFF, "Selamat pagi")
+                assert harness.bot.texts == [t("blocked", Lang.ID)]
+        assert await reply(STAFF, "start", "") == t("welcome", Lang.ID, full_name="An")
 
     async def test_ac4_whois_returns_current_profile(self, reply, active):
         assert await reply(ADMIN, "whois", "22") == t(
@@ -137,10 +136,13 @@ class TestAdmin:
             ("block", "33", "pending"),
             ("setdept", "33; IT", "pending"),
             ("setrole", "33 manager", "pending"),
+            ("setname", "33; B", "pending"),
+            ("unblock", "33", "pending"),
         ]:
             assert await reply(actor, command, args) == t(f"admin.error.status_{status}", Lang.EN)
         await reply(actor, "block", "22")
-        assert await reply(actor, "approve", APPROVAL) == t("admin.error.status_blocked", Lang.EN)
+        for command, args in [("approve", APPROVAL), ("block", "22")]:
+            assert await reply(actor, command, args) == t("admin.error.status_blocked", Lang.EN)
         send.assert_not_called()
 
     async def test_new_pending_notifies_admins_once(self, reply, send):

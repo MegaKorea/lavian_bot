@@ -62,3 +62,53 @@ jobs:
           path: lavian-bot/dist/*.whl
           if-no-files-found: error
           retention-days: 30
+
+  # The development stack of docker-compose.yml, which the job above does not use.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lavian-bot
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: lavian-bot/uv.lock
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Start PostgreSQL and Redis as the README says
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait
+          docker compose ps
+      - name: Check the databases and that Redis keeps nothing on disk
+        run: |
+          psql() { docker compose exec -T postgres psql -U lavian -v ON_ERROR_STOP=1 "$@"; }
+          psql -d lavian -c "CREATE EXTENSION IF NOT EXISTS vector"
+          test "$(psql -d lavian -Atc "SELECT count(*) FROM pg_database WHERE datname IN ('lavian', 'lavian_test')")" = 2
+          redis() { docker compose exec -T redis redis-cli "$@"; }
+          test "$(redis CONFIG GET save | tr -d '\r' | paste -sd,)" = "save,"
+          test "$(redis CONFIG GET appendonly | tr -d '\r' | paste -sd,)" = "appendonly,no"
+      - name: Run the database tests with PostgreSQL and Redis of the stack
+        env:
+          # The password is the placeholder of .env.example.
+          TEST_DATABASE_URL: postgresql+asyncpg://lavian:changeme@127.0.0.1:5432/lavian_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/15
+        run: uv run --no-sync pytest -q -rs --strict-markers -m "not llm_eval" tests/db tests/acceptance
+      - name: Check that a stopped Redis leaves no file
+        run: |
+          docker compose exec -T redis redis-cli SET probe 1
+          container=$(docker compose ps -q redis)
+          docker compose exec -T redis redis-cli SHUTDOWN || true
+          docker wait "$container"
+          # Assigned first: inside `test`, a failing `docker run` would look like "no files".
+          files=$(docker run --rm --volumes-from "$container" redis:7 find /data -type f)
+          test -z "$files"
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

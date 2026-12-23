@@ -7,13 +7,16 @@ content removed by a reset cannot come back.
 
 Messages are processed concurrently, so one sent before `/new` may be stored after it. A reset can
 therefore leave the id of its message as a marker: older messages no longer change the session.
+
+The latest turn is known even after its session has ended, because "don't remember this" right
+after `/new` still means the turn before it.
 """
 
 import asyncio
 import random
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 from uuid import UUID, uuid4
 
 import structlog
@@ -42,6 +45,13 @@ class SessionMessage(BaseModel):
     turn: int
 
 
+class TurnRef(NamedTuple):
+    """Names one turn, also after its session has ended."""
+
+    session_id: UUID
+    turn: int
+
+
 class Session(BaseModel):
     """A conversation. ``turn`` is the number of the latest user message, 0 before the first."""
 
@@ -51,6 +61,10 @@ class Session(BaseModel):
     reply_language: Lang | None = None
     # The message is older than the last reset: this session is not stored, only usable to answer.
     superseded: bool = Field(default=False, exclude=True)
+    # The turn before the one that `append` has just opened, perhaps in an earlier session.
+    previous: TurnRef | None = Field(default=None, exclude=True)
+    # There may be such a turn, but newer ones were opened since, so it is not known any more.
+    previous_uncertain: bool = Field(default=False, exclude=True)
 
 
 class _Superseded(Exception):  # noqa: N818
@@ -61,7 +75,9 @@ class SessionStore:
     """Sessions stored as JSON under ``sess:{employee_id}``.
 
     ``sessnew:{employee_id}`` holds the id of the message that last reset the session. Telegram's
-    message ids increase within a private chat; a write given an older id stores nothing.
+    message ids increase within a private chat; a write given an older id leaves the session alone.
+
+    ``lastturn:{employee_id}`` holds ``{session_id}:{turn}`` of the latest turn. A reset keeps it.
 
     Concurrent writes to one session are all applied. A write that keeps conflicting raises
     `redis.exceptions.WatchError`.
@@ -70,13 +86,19 @@ class SessionStore:
     def __init__(self, redis: Redis, settings: Settings) -> None:
         self._redis = redis
         self._ttl_seconds = settings.session_idle_timeout_minutes * 60
-        # A message may wait this long for the one before it, and must still find the marker.
-        self._marker_ttl_seconds = self._ttl_seconds + settings.user_lock_wait_seconds
+        # A message may wait this long for the one before it, and must still find the marker and
+        # the latest turn.
+        self._extended_ttl_seconds = self._ttl_seconds + settings.user_lock_wait_seconds
         self._max_messages = settings.session_max_messages
 
     async def load(self, employee_id: int) -> Session:
         """Return the current session, or a new empty one, which is not stored."""
         return _parse(employee_id, await self._redis.get(_key(employee_id))) or Session()
+
+    async def last_turn(self, employee_id: int) -> TurnRef | None:
+        """Return the turn that a new one would follow."""
+        raw = await self._redis.get(_last_turn_key(employee_id))
+        return _latest_turn(employee_id, raw, await self.load(employee_id))
 
     async def append(
         self,
@@ -89,43 +111,42 @@ class SessionStore:
         """Add a message and restart the idle timeout; a user message starts a new turn.
 
         An assistant reply whose session has ended is not stored. ``message_id`` is that of the
-        user message of the turn. If it was sent before the last reset, nothing is stored and the
-        result is ``superseded``: a session of its own, holding only this message if from the user.
+        user message of the turn. If it was sent before the last reset, no message is stored and
+        the result is ``superseded``: a session of its own, holding only this message if from the
+        user. Such a turn becomes the latest one too, unless the new conversation has begun.
         """
         # Lone surrogates cannot be encoded as UTF-8.
         content = content.encode("utf-8", "replace").decode("utf-8")
+        if role == "user":
+            return await self._open_turn(employee_id, content, message_id)
 
-        def add(session: Session | None) -> Session | None:
-            if session is None:
-                if role == "assistant":
-                    return None
-                session = Session()
-            turn = session.turn + 1 if role == "user" else session.turn
-            message = SessionMessage(role=role, content=content, ts=clock.now(), turn=turn)
-            messages = _trim([*session.messages, message], self._max_messages)
-            return session.model_copy(update={"turn": turn, "messages": messages})
+        def answer(session: Session | None) -> Session | None:
+            return session and self._with_message(session, role, content)
 
         try:
             updated = await self._update(
-                employee_id, add, restart_timeout=True, message_id=message_id
+                employee_id, answer, restart_timeout=True, message_id=message_id
             )
         except _Superseded:
-            return (add(None) or Session()).model_copy(update={"superseded": True})
+            return Session(superseded=True)
         return updated or Session()
 
-    async def remove_turn(self, employee_id: int, turn: int) -> int:
+    async def remove_turn(self, employee_id: int, session_id: UUID, turn: int) -> int:
         """Delete every message of one turn and return how many there were.
 
-        The session, its turn counter, reply language and remaining lifetime are kept.
+        Nothing happens if that session has ended. The session, its turn counter, reply language
+        and remaining lifetime are kept.
         """
         removed = 0
 
         def remove(session: Session | None) -> Session | None:
             nonlocal removed
-            messages = session.messages if session else []
-            kept = [message for message in messages if message.turn != turn]
-            removed = len(messages) - len(kept)
-            if session is None or not removed:
+            removed = 0
+            if session is None or session.session_id != session_id:
+                return None
+            kept = [message for message in session.messages if message.turn != turn]
+            removed = len(session.messages) - len(kept)
+            if not removed:
                 return None
             return session.model_copy(update={"messages": kept})
 
@@ -172,10 +193,56 @@ class SessionStore:
                 return
             pipe.multi()  # type: ignore[no-untyped-call]
             pipe.delete(_key(employee_id))
-            pipe.set(marker, message_id, ex=self._marker_ttl_seconds)
+            pipe.set(marker, message_id, ex=self._extended_ttl_seconds)
             await pipe.execute()
 
         await self._transaction(replace, marker)
+
+    def _with_message(
+        self, session: Session, role: Literal["user", "assistant"], content: str
+    ) -> Session:
+        turn = session.turn + 1 if role == "user" else session.turn
+        message = SessionMessage(role=role, content=content, ts=clock.now(), turn=turn)
+        messages = _trim([*session.messages, message], self._max_messages)
+        return session.model_copy(update={"turn": turn, "messages": messages})
+
+    async def _open_turn(self, employee_id: int, content: str, message_id: int | None) -> Session:
+        """Store a user message and make its turn the latest one, both or neither."""
+        key, marker = _key(employee_id), _marker_key(employee_id)
+        last_turn = _last_turn_key(employee_id)
+        # An attempt may have succeeded although its confirmation was lost. The turn must then
+        # neither be opened twice nor follow itself.
+        attempt = Session()
+        opened: list[TurnRef] = []
+        previous: TurnRef | None = None
+
+        async def replace(pipe: Pipeline) -> Session:
+            nonlocal attempt, previous
+            superseded = message_id is not None and message_id < int(await pipe.get(marker) or 0)
+            current = _parse(employee_id, await pipe.get(key)) or Session()
+            if attempt.messages and attempt.messages[-1] in current.messages:
+                return attempt
+            latest = _latest_turn(employee_id, await pipe.get(last_turn), current)
+            in_current = latest is not None and latest.session_id == current.session_id
+            if superseded and in_current:
+                # That turn was sent after the reset, hence after this one, and stays the latest.
+                session = Session(superseded=True, previous_uncertain=True)
+                return self._with_message(session, "user", content)
+            if in_current or latest not in opened:
+                previous = latest
+            session = Session(superseded=True) if superseded else current
+            attempt = self._with_message(session, "user", content)
+            attempt.previous = previous
+            opened.append(TurnRef(attempt.session_id, attempt.turn))
+            pipe.multi()  # type: ignore[no-untyped-call]
+            if not superseded:
+                pipe.set(key, attempt.model_dump_json(), ex=self._ttl_seconds)
+            turn = f"{attempt.session_id}:{attempt.turn}"
+            pipe.set(last_turn, turn, ex=self._extended_ttl_seconds)
+            await pipe.execute()
+            return attempt
+
+        return await self._transaction(replace, key, marker, last_turn)
 
     async def _update(
         self,
@@ -201,11 +268,12 @@ class SessionStore:
             pipe.multi()  # type: ignore[no-untyped-call]
             if restart_timeout:
                 pipe.set(key, updated.model_dump_json(), ex=self._ttl_seconds)
+                pipe.expire(_last_turn_key(employee_id), self._extended_ttl_seconds)
             else:
                 # XX: if the session expires just now, KEEPTTL alone would recreate it
                 # without any expiry.
                 pipe.set(key, updated.model_dump_json(), xx=True, keepttl=True)
-            (stored,) = await pipe.execute()
+            stored, *_ = await pipe.execute()
             if not stored:
                 raise WatchError("session expired while it was being changed")
             return updated
@@ -233,6 +301,22 @@ def _key(employee_id: int) -> str:
 
 def _marker_key(employee_id: int) -> str:
     return f"sessnew:{employee_id}"
+
+
+def _last_turn_key(employee_id: int) -> str:
+    return f"lastturn:{employee_id}"
+
+
+def _latest_turn(employee_id: int, raw: str | bytes | None, current: Session) -> TurnRef | None:
+    """Parse the stored latest turn; without a readable one it is that of the current session."""
+    if raw is not None:
+        try:
+            session_id, turn = (raw.decode() if isinstance(raw, bytes) else raw).split(":")
+            return TurnRef(UUID(session_id), int(turn))
+        except ValueError:
+            log.warning("session.last_turn_corrupt", employee_id=employee_id)
+    # A session stored by a version without that key.
+    return TurnRef(current.session_id, current.turn) if current.turn else None
 
 
 def _parse(employee_id: int, raw: str | bytes | None) -> Session | None:

@@ -92,6 +92,20 @@ async def test_ac14_forget_through_the_handler(chat, memory):
     assert (await memory.list(7))[1] == 0
 
 
+@pytest.mark.parametrize("over_quota", [False, True])
+async def test_ac14_forget_after_new_through_the_handler(chat, memory, settings, over_quota):
+    await chat.say("một")
+    old_session = (await chat.session()).session_id
+    await remember(memory, 7, "một", old_session)
+    await chat.say("/new")
+    if over_quota:
+        settings.rate_limit_per_day = 1
+    (reply,) = await chat.say(FORGET)
+    assert reply.endswith(t("dont_remember_ack", Lang.VI))
+    assert len(chat.llm.calls) == (1 if over_quota else 2)
+    assert (await memory.list(7))[1] == 0
+
+
 async def test_ac11_prompt_holds_only_the_memories_of_the_sender(chat, memory):
     session_id = (await chat.session()).session_id
     await remember(memory, 7, "MineMarker", session_id)

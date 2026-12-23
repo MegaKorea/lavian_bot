@@ -1,3 +1,9 @@
+"""Admin commands and the notice about new access requests.
+
+`IdentityService` decides who may change what; this module only hides the commands (ADR-006).
+`/whois` is the exception: reading a profile has no service check, so the handler guards it.
+"""
+
 from collections.abc import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
@@ -45,18 +51,20 @@ def _stored_language(person: Principal) -> Lang:
 
 
 class AdminCommands:
-    def __init__(self, identity: IdentityService, send: SendNotice | None):
+    def __init__(self, identity: IdentityService, send: SendNotice) -> None:
         self.identity = identity
         self.send = send
 
     async def _notify(self, uid: int, text: str) -> None:
-        if self.send is None:
-            return
         try:
             await self.send(uid, text)
         except Exception as exc:
             # A failed delivery must not undo approval or prevent other deliveries.
-            log.warning("bot.notification_failed", error_type=type(exc).__name__)
+            log.warning(
+                "bot.notification_failed",
+                telegram_user_id=uid,
+                error_type=type(exc).__name__,
+            )
 
     async def notify_admins(self, account: PendingAccount) -> None:
         for admin in await self.identity.list_admins():
@@ -102,7 +110,7 @@ class AdminCommands:
             case "setrole":
                 return await self.identity.set_role(actor, *parser.parse_role(args))
             case "setdept":
-                return await self.identity.set_department(actor, *parser.parse_profile_field(args))
+                return await self.identity.set_department(actor, *parser.parse_setdept(args))
             case "setname":
                 return await self.identity.set_full_name(actor, *parser.parse_setname(args))
             case _:

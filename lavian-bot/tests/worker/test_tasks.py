@@ -92,7 +92,7 @@ def test_ac10_retry_after_llm_failure_stores_once(worker):
 def test_retry_is_delayed(worker, monkeypatch):
     delays = []
 
-    def retry(*, exc, countdown):
+    def retry(*, exc, countdown, **options):
         delays.append(countdown)
         raise exc
 

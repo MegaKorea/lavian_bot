@@ -19,6 +19,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
 )
+from redis.exceptions import RedisError
 
 from lavian.i18n.types import DEFAULT_LANG, Lang
 from lavian.identity.types import clean_text
@@ -27,6 +28,7 @@ from lavian.llm.types import ChatMessage
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import ExtractionSnapshotStore, MemoryWriteLock, Snapshot
 from lavian.memory.long_term.types import (
+    ApplyResult,
     LocalizedText,
     MemoryCategory,
     MemoryItem,
@@ -191,9 +193,11 @@ _OP: Final[TypeAdapter[_Add | _Update | _Delete]] = TypeAdapter(
 class MemoryExtractor:
     """Extracts the snapshot of a turn into the employee's memory.
 
-    An extraction that raised can be run again: the snapshot is still there. If it is
-    interrupted between storing the items and deleting the snapshot, a new run may add a fact
-    twice; only the model, which then sees the first copy among the existing items, can avoid it.
+    An extraction that raised can be run again: the snapshot is still there and nothing has been
+    stored, unless only the database's answer to COMMIT was lost. A turn that has been stored is
+    recognized by the items that name it as their source. Without such an item, because the turn
+    only deleted something or a later one has rewritten the item, it is extracted once more; only
+    the model, which sees the existing items, can then avoid adding a fact twice.
     """
 
     def __init__(
@@ -215,6 +219,8 @@ class MemoryExtractor:
         which may retry. So is `TimeoutError`, raised when writing took too long: the
         transaction has then been rolled back, unless its COMMIT had already been sent, in
         which case the database may still complete it.
+        Once the items are stored, nothing that goes wrong with Redis is an error any more, and
+        neither is a cancellation: the caller would extract the turn again.
         An unusable answer is not retried; its snapshot is left to expire.
         """
         snapshot = await self._snapshots.get(employee_id, session_id, turn)
@@ -222,20 +228,40 @@ class MemoryExtractor:
             log.info("memory.extract.expired", employee_id=employee_id)
             return "expired"
 
-        ops = await self._propose_ops(employee_id, snapshot)
+        ops: list[MemoryOp] | None = []
+        if snapshot.user_text.strip():
+            items = await self._existing_items(employee_id)
+            if any(
+                (item.source.session_id, item.source.turn) == (session_id, turn) for item in items
+            ):
+                # Stored before, but Redis was lost before the snapshot was deleted and the task
+                # acknowledged, so the broker has delivered it again.
+                log.info("memory.extract.repeated", employee_id=employee_id)
+                try:
+                    await self._snapshots.delete(employee_id, session_id, turn)
+                except RedisError as error:
+                    _log_cleanup_failure(employee_id, error)
+                return "done"
+            ops = await self._propose_ops(employee_id, snapshot, items)
         if ops is None:
             return "invalid"
 
         # Only this part is locked: the model may take longer than the lock lives. A snapshot
         # deleted since it was read means that the user asked to forget it.
         # The timeout is inside the lock, so that rolling back comes before releasing it.
-        async with self._lock(employee_id), asyncio.timeout(WRITE_TIMEOUT_SECONDS):
-            if await self._snapshots.get(employee_id, session_id, turn) is None:
-                log.info("memory.extract.cancelled", employee_id=employee_id)
-                return "cancelled"
-            source = SourceRef(session_id, turn, snapshot.at)
-            result = await self._memory.apply_ops(employee_id, ops, source)
-            await self._snapshots.delete(employee_id, session_id, turn)
+        result: ApplyResult | None = None
+        try:
+            async with self._lock(employee_id), asyncio.timeout(WRITE_TIMEOUT_SECONDS):
+                if await self._snapshots.get(employee_id, session_id, turn) is None:
+                    log.info("memory.extract.cancelled", employee_id=employee_id)
+                    return "cancelled"
+                source = SourceRef(session_id, turn, snapshot.at)
+                result = await self._memory.apply_ops(employee_id, ops, source)
+                await self._snapshots.delete(employee_id, session_id, turn)
+        except (RedisError, TimeoutError, asyncio.CancelledError) as error:
+            if result is None:
+                raise
+            _log_cleanup_failure(employee_id, error)
         log.info(
             "memory.extract",
             employee_id=employee_id,
@@ -247,11 +273,11 @@ class MemoryExtractor:
         )
         return "done"
 
-    async def _propose_ops(self, employee_id: int, snapshot: Snapshot) -> list[MemoryOp] | None:
+    async def _propose_ops(
+        self, employee_id: int, snapshot: Snapshot, items: Sequence[MemoryItem]
+    ) -> list[MemoryOp] | None:
         """Ask the model for operations; None if its answer is unusable."""
-        if not snapshot.user_text.strip():
-            return []
-        messages = _build_messages(await self._existing_items(employee_id), snapshot)
+        messages = _build_messages(items, snapshot)
         result = await self._llm.complete(messages, purpose="memory", json_mode=True)
         return _parse_ops(employee_id, result.text)
 
@@ -261,6 +287,13 @@ class MemoryExtractor:
         if total > len(items):
             items, _ = await self._memory.list(employee_id, limit=total)
         return items
+
+
+def _log_cleanup_failure(employee_id: int, error: BaseException) -> None:
+    """What could not be removed, the snapshot or the lock, expires on its own."""
+    log.warning(
+        "memory.extract.cleanup_failed", employee_id=employee_id, error_type=type(error).__name__
+    )
 
 
 def _build_messages(items: Sequence[MemoryItem], snapshot: Snapshot) -> list[ChatMessage]:

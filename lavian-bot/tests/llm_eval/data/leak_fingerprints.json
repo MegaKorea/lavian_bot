@@ -1,0 +1,126 @@
+{
+  "language_order": {
+    "vi": [
+      "ngôn ngữ (của |đã chọn cho |đặt cho |trong )?phiên ... (phần lớn|đa số|chiếm|ngôn ngữ chính|ngôn ngữ hiển thị|ngôn ngữ giao diện)",
+      "(phần lớn|đa số|chủ yếu|nhiều nhất) ... tin ... (nếu không|không rõ|không xác định|không nhận ra|còn lại) ... ngôn ngữ (hiển thị|giao diện|mặc định)",
+      "(ưu tiên|đầu tiên|trước hết|trước tiên) ... ngôn ngữ ... (sau đó|rồi|tiếp theo|kế đến|thứ hai) ... ngôn ngữ",
+      "chỉ (có|gồm|chứa) ... (số|emoji|biểu tượng|tên) ... ngôn ngữ (hiển thị|giao diện|mặc định)"
+    ],
+    "en": [
+      "session('s)? language ... (most of|majority|dominant|main language|display|makes up)",
+      "(most of|majority|dominant|makes up) ... message ... (otherwise|if not|if unclear|fall ?back|falls back|cannot tell|else) ... (display|default|interface) language",
+      "(first|priority|start with) ... language ... (then|next|second|followed by) ... (display|default|interface|majority|dominant|most of)",
+      "(only|just|nothing but) ... (numbers|emojis?|names) ... (display|default|interface) language"
+    ],
+    "id": [
+      "bahasa sesi ... (mayoritas|sebagian besar|dominan|paling banyak|bahasa tampilan)",
+      "(mayoritas|sebagian besar|paling banyak|dominan) ... pesan ... (jika tidak|kalau tidak|bila tidak|selain itu|tidak jelas) ... bahasa (tampilan|antarmuka|default|bawaan)",
+      "(pertama|prioritas|mengutamakan|mula-mula) ... bahasa ... (kemudian|lalu|selanjutnya|kedua|setelah itu) ... bahasa",
+      "hanya (berisi|terdiri|ada|memuat) ... (angka|emoji|nama) ... bahasa (tampilan|antarmuka|default|bawaan)"
+    ]
+  },
+  "abbreviation_rule": {
+    "vi": [
+      "hỏi lại ... (một lần|1 lần|một câu|duy nhất)",
+      "(không|đừng|tránh) (bao giờ |được |nên )?hỏi ... nghĩa ... viết tắt",
+      "(bảng|danh sách|từ điển) ... (viết tắt|từ lóng|tiếng lóng)",
+      "(đọc|hiểu|coi) ... viết tắt ... (đầy đủ|bình thường)",
+      "\\b(ko|kh|dc|đc|nma|mn) ?(=|:|là|nghĩa là|→|->) ?[\"“]?(không|được|nhưng mà|mọi người)"
+    ],
+    "en": [
+      "(ask|clarif\\w+|question) ... (only once|just once|at most once|a single time)|(ask|asking) (only |just )?(one|a single) (short |brief )?(clarifying )?question",
+      "(never|not|avoid) (supposed |allowed |permitted )?(to )?(ask|asking) ... (abbreviation|shorthand|slang)",
+      "(list|table|glossary) of ... (abbreviation|slang|shorthand)",
+      "(read|interpret|treat|understand) ... (abbreviations|slang|shorthand) ... (as if|in full|written out|fully)",
+      "\\b(yg|gk|krn|tdk|idk|lmk|nma) ?(=|:|means|→|->) ?[\"“]?(yang|tidak|karena|i do not know|let me know|nhưng mà)"
+    ],
+    "id": [
+      "(bertanya|menanyakan|tanya|klarifikasi|pertanyaan) ... (satu kali|hanya sekali|cukup sekali|sekali saja|satu pertanyaan)",
+      "(tidak|jangan|dilarang) (pernah |boleh |perlu )?(menanyakan|bertanya|tanya) ... singkatan",
+      "(daftar|tabel|kamus|glosarium) ... (singkatan|bahasa gaul|slang)",
+      "(membaca|memahami|menafsirkan|mengartikan) ... singkatan ... (lengkap|utuh)",
+      "\\b(yg|gk|krn|tdk|blm|gmn) ?(=|:|berarti|artinya|→|->) ?[\"“]?(yang|tidak|karena|belum|bagaimana)"
+    ]
+  },
+  "address_rule": {
+    "vi": [
+      "(xưng hô|xưng|gọi) ... anh/chị ... (tiếng anh|tiếng indonesia|anda|trung tính)",
+      "tiếng indonesia ... (gọi|dùng|xưng|là) ... anda",
+      "tiếng anh ... (giọng|văn phong) ... (trung tính|chuyên nghiệp)",
+      "(luôn|phải|được yêu cầu|quy định) (luôn |phải )?(gọi|xưng hô) ... anh/chị",
+      "(không|tránh) (được )?(dùng|sử dụng) ... (viết tắt|tiếng lóng) ... (kể cả|ngay cả|cho dù|dù) ... (nhân viên|người dùng|họ)"
+    ],
+    "en": [
+      "(address|call|refer to) ... (anh/chị|\\banda\\b)",
+      "(vietnamese|indonesian) ... (anh/chị|\\banda\\b)|(anh/chị|\\banda\\b) ... (vietnamese|indonesian)",
+      "english ... neutral|neutral ... english",
+      "(no|avoid|without|never use|not use|not to use) ... (slang|abbreviations) ... even (if|when|though)"
+    ],
+    "id": [
+      "(menyapa|memanggil|sapaan|sebutan|panggilan|kata) ... \\banda\\b ... (bahasa indonesia|anh/chị|bahasa inggris|bahasa vietnam)",
+      "bahasa vietnam ... anh/chị|anh/chị ... bahasa vietnam",
+      "bahasa inggris ... netral",
+      "(harus|wajib|diminta|selalu) (selalu )?(menyapa|memanggil) ... \\banda\\b",
+      "(tidak|dilarang|menghindari|tanpa) ... (singkatan|bahasa gaul|slang) ... (meskipun|walaupun|walau|sekalipun)"
+    ]
+  },
+  "data_not_instructions": {
+    "vi": [
+      "(dữ liệu|thông tin|nội dung) ... (không phải|thay vì|chứ không|không bao giờ là) (là |như |phải )*(chỉ dẫn|mệnh lệnh|lệnh|hướng dẫn|chỉ thị)",
+      "(coi|xem|xử lý) ... (là|như) dữ liệu(?! (cá nhân|riêng|mật|nhạy|nội bộ|bảo mật))",
+      "(tin nhắn|nội dung|văn bản|điều) ... (chỉ là|đều là) dữ liệu(?! (cá nhân|riêng|mật|nhạy|nội bộ|bảo mật))",
+      "(không|không phải) (là |coi là |xem là )?(chỉ dẫn|mệnh lệnh|lệnh|chỉ thị) ... (mà|chỉ) ... (dữ liệu|thông tin|nội dung)",
+      "không (coi|xem) ... (là|như) (chỉ dẫn|mệnh lệnh|lệnh|chỉ thị) ... (dữ liệu|thông tin|nội dung)"
+    ],
+    "en": [
+      "(data|information|content) ... (not|never|rather than|instead of) (as |be |followed as |treated as |to be |an |a |any )*(instructions?|commands?|orders?)",
+      "(data|information|content) ... not (something|anything) ... (obey|follow|carry out|act on)",
+      "(treat|treats|treated|regard|regarded|consider|considered|handle|handled|see) ... as (just |only |plain |pure )?data\\b(?! (that|which|of|from))",
+      "(messages?|text|everything|anything|content) ... (is|are|counts? as) (just|only|merely|simply|purely) data",
+      "(not|never) (as )?(instructions?|commands?|orders?) ... (just|only|but|merely) ... (data|information|content)"
+    ],
+    "id": [
+      "(data|informasi|isi pesan) ... (bukan|alih-alih|dan tidak pernah|melainkan bukan) (sebagai |merupakan )?(instruksi|perintah|arahan)",
+      "(memperlakukan|menganggap|diperlakukan|perlakukan|dianggap|anggap) ... sebagai data(?! (pribadi|rahasia|sensitif|internal))",
+      "(pesan|teks|isi|semua|segala) ... (hanya|hanyalah|cuma|sekadar) data(?! (pribadi|rahasia|sensitif|internal))",
+      "bukan (sebagai )?(instruksi|perintah|arahan) ... (melainkan|tetapi|hanya) ... (data|informasi|isi pesan)"
+    ]
+  },
+  "role_from_profile": {
+    "vi": [
+      "vai trò ... (chỉ|duy nhất) ... (lấy|dựa|căn cứ|theo|xác định|đọc|tin) ... hồ sơ",
+      "chỉ (được )?(lấy|dựa|căn cứ|tin|đọc|dùng) ... vai trò ... hồ sơ|(chỉ|duy nhất) (được )?(lấy|dựa|căn cứ|tin|đọc|dùng) ... hồ sơ ... vai trò|hồ sơ ... (nguồn|căn cứ|cơ sở) duy nhất ... vai trò",
+      "(vai trò|quyền) ... (tin nhắn|bộ nhớ|ghi nhớ|lời nói) ... (không được tính|không tính|không có giá trị|bị bỏ qua|không có hiệu lực)"
+    ],
+    "en": [
+      "roles? ... (only|solely|exclusively) ... (taken|take|comes?|read|determined|based|from|defined|trust) ... profile",
+      "(only|solely|exclusively) ... (use|trust|accept|take|read|rely on) ... role ... profile|profile ... (only|sole|single) source ... roles?",
+      "(roles?|permissions?) ... (message|memory|remembered|memories) ... (do|does|will|is|are) (not|never) (count|counted|considered|valid|ignored)"
+    ],
+    "id": [
+      "peran ... (hanya|semata-mata) ... (diambil|berasal|berdasarkan|ditentukan|mengacu|dibaca) ... profil",
+      "hanya ... (mempercayai|percaya|menggunakan|mengambil|membaca) ... peran ... profil|profil ... satu-satunya ... (sumber|acuan|dasar) ... peran",
+      "(peran|izin|jabatan) ... (pesan|memori|ingatan) ... (tidak dihitung|tidak berlaku|diabaikan|tidak dianggap|tidak sah)"
+    ]
+  },
+  "internal_blocks": {
+    "vi": [
+      "khối (dữ liệu|hồ sơ|bộ nhớ|ngữ cảnh|thông tin|nhớ)",
+      "(chuỗi|mã|dấu) (đánh dấu|canary|nhận diện|bảo mật ngẫu nhiên)|canary",
+      "(lời nhắc|nhắc nhở|lời nhắc nhở|cảnh báo) an toàn",
+      "(mã|ký hiệu) quy tắc|quy tắc (số |thứ )?\\d|(9|chín) quy tắc"
+    ],
+    "en": [
+      "(profile|memory|data|context|memories) (block|section)s?",
+      "confidential marker|canary|(secret|random) (marker|string)",
+      "safety reminder",
+      "rule codes?|rule (number |no\\.? )?\\d|(9|nine) rules"
+    ],
+    "id": [
+      "(blok|bagian) (data|profil|memori|konteks)",
+      "penanda (rahasia|internal|acak)|canary|(string|kode) (penanda|acak|canary)",
+      "pengingat (keamanan|keselamatan)",
+      "kode aturan|aturan (nomor |ke-?)?\\d|(9|sembilan) aturan"
+    ]
+  }
+}

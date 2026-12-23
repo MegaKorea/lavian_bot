@@ -13,6 +13,7 @@ import fakeredis
 import pytest
 from alembic import command
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import func, select, text
 
 from lavian.core import clock
@@ -22,6 +23,7 @@ from lavian.db.models import MemoryItem as MemoryRow
 from lavian.llm.fake import FakeLLMGateway
 from lavian.llm.gateway import LLMUnavailable
 from lavian.memory.long_term import extraction as extraction_module
+from lavian.memory.long_term.repository import MemoryRepository
 from lavian.memory.long_term.snapshots import ExtractionSnapshotStore, MemoryWriteLock
 from lavian.worker import celery_app, tasks
 
@@ -139,6 +141,61 @@ def test_ac13_stalled_write_does_not_land_after_a_forget(create_worker, monkeypa
     assert worker.count_items(owner) == 0
     assert worker.extract(owner, 1, put=False).state == "SUCCESS"
     assert worker.count_items(owner) == (0 if forget else 1)
+
+
+@pytest.mark.parametrize("busy", [False, True], ids=["between_statements", "during_a_statement"])
+def test_ac10_terminated_connection_is_retried_and_stored_once(
+    create_worker, monkeypatch, log_capture, busy
+):
+    worker = create_worker()
+    owner = worker.add_employee()
+    add = MemoryRepository.add
+    terminated = []
+
+    async def terminate(pid, after):
+        await asyncio.sleep(after)
+        async with worker.sessions() as session:
+            # Waits until the server process is gone.
+            query = text("SELECT pg_terminate_backend(:pid, 5000)")
+            terminated.append(await session.scalar(query, {"pid": pid}))
+
+    async def add_on_a_lost_connection(repository, *args):
+        if not terminated:
+            session = repository._session
+            pid = await session.scalar(text("SELECT pg_backend_pid()"))
+            terminating = asyncio.create_task(terminate(pid, after=0.3 if busy else 0))
+            try:
+                if busy:
+                    await session.execute(text("SELECT pg_sleep(30)"))
+            finally:
+                await terminating
+        return await add(repository, *args)
+
+    monkeypatch.setattr(MemoryRepository, "add", add_on_a_lost_connection)
+    assert worker.extract(owner, 1).state == "SUCCESS"
+    assert terminated == [True]
+    assert worker.count_items(owner) == 1
+    records = [r for r in log_capture.records if r["event"] == "memory.extract.unavailable"]
+    assert [record["status"] for record in records] == ["retry"]
+    assert not worker.wait(worker.services.redis.keys())
+
+    assert worker.extract(owner, 2).state == "SUCCESS"
+    assert worker.count_items(owner) == 2
+
+
+def test_ac10_task_delivered_again_after_the_commit_stores_once(create_worker, monkeypatch):
+    worker = create_worker()
+    owner = worker.add_employee()
+
+    async def fail(*args):
+        raise RedisConnectionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker.services.extractor._snapshots, "delete", fail)
+        assert worker.extract(owner, 1).state == "SUCCESS"
+    assert worker.extract(owner, 1, put=False).state == "SUCCESS"
+    assert worker.count_items(owner) == len(worker.llm.calls) == 1
+    assert not worker.wait(worker.services.redis.keys())
 
 
 def test_purge_task_deletes_only_blocked_over_90_days(create_worker, frozen_clock):
