@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.identity.policy import PermissionPolicy
 from lavian.identity.types import Permission, Principal
 from lavian.llm.types import ToolSchema
@@ -33,7 +34,7 @@ class ToolRegistry:
         self._tools: dict[str, ToolSpec[Any]] = {}
 
     def register(self, spec: ToolSpec[Any]) -> None:
-        if spec.name in self._tools:
+        if spec.name in self._tools or spec.name == SET_REPLY_LANGUAGE:
             raise ValueError(f"tool {spec.name!r} is already registered")
         self._tools[spec.name] = spec
 

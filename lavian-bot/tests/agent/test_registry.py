@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.identity.types import EmployeeStatus, Permission, Role
 from tests.agent.factories import PRINCIPAL
 
@@ -67,6 +68,13 @@ def test_find_for_checks_the_permission(registry):
 def test_duplicate_name_rejected(registry):
     with pytest.raises(ValueError, match="weather"):
         registry.register(spec("weather", Permission.MANAGE_EMPLOYEES))
+    assert names(registry, PRINCIPAL) == ["weather"]
+
+
+def test_name_of_the_built_in_tool_rejected(registry):
+    """The model would be offered two tools with one name, which providers refuse."""
+    with pytest.raises(ValueError, match=SET_REPLY_LANGUAGE):
+        registry.register(spec(SET_REPLY_LANGUAGE))
     assert names(registry, PRINCIPAL) == ["weather"]
 
 

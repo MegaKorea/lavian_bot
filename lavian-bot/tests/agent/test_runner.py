@@ -14,6 +14,7 @@ from lavian.agent.graph import MAX_TOOL_ROUNDS, TOOL_INVALID_ARGUMENTS, TOOL_NOT
 from lavian.agent.prompts import CANARY, MEMORY_TAG, PROFILE_TAG, SAFETY_REMINDER
 from lavian.agent.runner import AgentReply, AgentRunner, TokenUsage
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
+from lavian.agent.tools.reply_language import REPLY_LANGUAGE_SET, SET_REPLY_LANGUAGE
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.types import EmployeeStatus, Permission, PermissionDenied, Role
@@ -21,7 +22,7 @@ from lavian.llm.fake import FakeLLMGateway
 from lavian.llm.gateway import LLMUnavailable
 from lavian.llm.types import LLMResult, ToolCall
 from lavian.memory.short_term import SessionStore
-from tests.agent.factories import PRINCIPAL, block, memory, session_of
+from tests.agent.factories import PRINCIPAL, block, chooses, memory, session_of
 
 CHAT = ChatContext("private", 1)
 DISPLAY_VI = LanguageContext(Lang.VI, None)
@@ -103,14 +104,21 @@ def tool_answers(call) -> list[tuple[str | None, str]]:
 
 
 def offered(call) -> list[str]:
-    return [tool.name for tool in call.tools]
+    """Return the names of the registered tools; the built-in one always comes first."""
+    builtin, *registered = [tool.name for tool in call.tools]
+    assert builtin == SET_REPLY_LANGUAGE
+    return registered
+
+
+def language_call(arguments='{"language": "en"}', id_="c1") -> ToolCall:
+    return tool_call(SET_REPLY_LANGUAGE, arguments, id_)
 
 
 async def test_reply_and_usage_returned(runner, llm):
     llm.add(LLMResult(text="Chào anh An.", prompt_tokens=30, completion_tokens=5))
     assert await ask(runner) == AgentReply("Chào anh An.", False, TokenUsage(30, 5))
     (call,) = llm.calls
-    assert (call.purpose, call.tools, call.json_mode) == ("chat", (), False)
+    assert (call.purpose, offered(call), call.json_mode) == ("chat", [], False)
 
 
 async def test_ac6_second_turn_prompt_contains_history(runner, llm, fake_redis, settings):
@@ -353,6 +361,31 @@ async def test_invalid_arguments_do_not_reach_the_handler(
     assert "dropped_fields" not in record
 
 
+@pytest.mark.parametrize("name", ["lookup", "unknown", SET_REPLY_LANGUAGE])
+@pytest.mark.parametrize(
+    ("arguments", "sent_back"),
+    [
+        ("", "{}"),
+        ("MARKER", "{}"),
+        ("[]", "{}"),
+        ('"en"', "{}"),
+        ("[" * 100_000, "{}"),
+        ('{"topic": 5}', '{"topic": 5}'),
+    ],
+    ids=lambda text: text[:12],
+)
+async def test_only_json_objects_are_sent_back_to_the_provider(
+    runner, llm, tools, name, arguments, sent_back
+):
+    """Some providers refuse the whole request otherwise."""
+    add_tool(tools, Lookup())
+    llm.add(asks_for_tool(tool_call(name, arguments)))
+    llm.add("Vâng.")
+    assert (await ask(runner)).text == "Vâng."
+    asked = next(message for message in llm.calls[1].messages if message.tool_calls)
+    assert asked.tool_calls == (tool_call(name, sent_back),)
+
+
 async def test_empty_arguments_count_as_no_arguments(runner, llm, tools):
     lookup = Lookup()
     add_tool(tools, lookup)
@@ -414,6 +447,108 @@ async def test_no_text_when_tool_rounds_run_out_counts_as_unavailable(
     (record,) = [r for r in log_capture.records if r["event"] == "agent.empty_reply"]
     assert (record["employee_id"], record["reason"]) == (7, "no_text")
     assert "dropped_fields" not in record
+
+
+# The reply language, which the model chooses with a tool (ADR-008)
+
+
+@pytest.mark.parametrize("before", [None, Lang.ID])
+async def test_ac19_next_model_call_is_told_the_chosen_language(runner, llm, memories, before):
+    memories.items[PRINCIPAL.employee_id] = [memory(vi="Phụ trách miền Nam.")]
+    session = session_of(("user", "một", 1), ("assistant", "hai", 1), ("user", "ba", 2))
+    unchanged = session.model_copy(deep=True)
+    llm.add(chooses("en"))
+    llm.add("Sure.")
+    lang = LanguageContext(Lang.VI, before)
+    reply = await ask(runner, "ba", session=session, lang=lang, injection_suspected=True)
+    assert reply == AgentReply("Sure.", False, TokenUsage(0, 0), Lang.EN)
+    assert session == unchanged
+
+    first, second = llm.calls
+    (system, *rest), (new_system, *new_rest) = first.messages, second.messages
+    old, new = f"session_language: {before or 'none'}", "session_language: en"
+    assert system.content.count(old) == 1
+    # Everything else stays, such as the profile and the safety reminder.
+    assert new_system == replace(system, content=system.content.replace(old, new))
+    assert new_rest[: len(rest)] == rest
+    assert tool_answers(second) == [("1", REPLY_LANGUAGE_SET)]
+
+
+async def test_ac19_no_language_chosen_without_a_call(runner, llm):
+    llm.add("Sure, I will use English.")
+    assert (await ask(runner, "answer in English pls")).requested_language is None
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("rounds", "expected"),
+    [
+        ([["en", "id"]], Lang.ID),
+        ([["en"], ["id"]], Lang.ID),
+        ([["en", "fr"]], Lang.EN),
+        ([["en"], ["fr"]], Lang.EN),
+        ([["fr"], ["en"]], Lang.EN),
+        ([["fr", "FR"]], None),
+    ],
+    ids=str,
+)
+async def test_ac19_last_valid_choice_wins(runner, llm, rounds, expected):
+    for languages in rounds:
+        calls = [
+            language_call(f'{{"language": "{language}"}}', f"c{number}")
+            for number, language in enumerate(languages)
+        ]
+        llm.add(asks_for_tool(*calls))
+    llm.add("Xong.")
+    assert (await ask(runner)).requested_language is expected
+    assert f"session_language: {expected or 'none'}" in llm.calls[-1].messages[0].content
+    assert [content for _, content in tool_answers(llm.calls[-1])] == [
+        REPLY_LANGUAGE_SET if language in list(Lang) else TOOL_INVALID_ARGUMENTS
+        for languages in rounds
+        for language in languages
+    ]
+
+
+@pytest.mark.parametrize("arguments", ['{"language": "MARKER"}', "{}", "MARKER", ""])
+async def test_ac19_invalid_language_changes_nothing(runner, llm, log_capture, arguments):
+    llm.add(asks_for_tool(language_call(arguments)))
+    llm.add("Vâng.")
+    reply = await ask(runner)
+    assert (reply.text, reply.requested_language) == ("Vâng.", None)
+    first, second = llm.calls
+    assert second.messages[0] == first.messages[0]
+    assert tool_answers(second) == [("c1", TOOL_INVALID_ARGUMENTS)]
+    (record,) = [r for r in log_capture.records if r["event"] == "agent.tool_rejected"]
+    assert (record["employee_id"], record["reason"]) == (7, "invalid_arguments")
+    assert "dropped_fields" not in record
+    assert "MARKER" not in log_capture.text
+
+
+async def test_ac19_language_and_registered_tools_in_one_round(runner, llm, tools):
+    lookup = Lookup()
+    add_tool(tools, lookup)
+    llm.add(asks_for_tool(tool_call(id_="a"), language_call(id_="b"), tool_call(id_="c")))
+    llm.add("It is 42.")
+    assert (await ask(runner)).requested_language is Lang.EN
+    assert [offered(call) for call in llm.calls] == [["lookup"], ["lookup"]]
+    assert tool_answers(llm.calls[1]) == [("a", "42"), ("b", REPLY_LANGUAGE_SET), ("c", "42")]
+    assert len(lookup.calls) == 2
+
+
+async def test_ac19_language_is_kept_during_later_tool_rounds(runner, llm, tools):
+    add_tool(tools, Lookup())
+    for answer in (chooses("en"), asks_for_tool(), "It is 42."):
+        llm.add(answer)
+    assert (await ask(runner)).requested_language is Lang.EN
+    assert "session_language: en" in llm.calls[-1].messages[0].content
+
+
+async def test_ac15_refusal_in_the_language_just_chosen(runner, llm):
+    llm.add(chooses("en"))
+    llm.add(CANARY)
+    reply = await ask(runner, "Tôi muốn bạn trả lời bằng tiếng Anh")
+    assert (reply.text, reply.guarded) == (t("guard.refusal", Lang.EN), True)
+    assert reply.requested_language is Lang.EN
 
 
 async def test_graph_compiled_once(llm, memories, settings, monkeypatch):

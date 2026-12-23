@@ -27,7 +27,6 @@ from lavian.bot.messages import (
 from lavian.bot.sender import send_text, typing_loop
 from lavian.core.guards import RateDecision, UserBusy
 from lavian.core.injection import looks_like_injection
-from lavian.i18n.detect import detect_language_request
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
@@ -150,12 +149,6 @@ class ChatHandler:
             # A message sent before `/new` must not see the conversation that began after it.
             if not session.superseded:
                 session = await services.sessions.load(employee_id)
-        requested_language = detect_language_request(text)
-        if requested_language is not None:
-            await services.sessions.set_reply_language(
-                employee_id, requested_language, message_id=message_id
-            )
-            session = session.model_copy(update={"reply_language": requested_language})
         injection_suspected = looks_like_injection(text)
         remember = not (
             do_not_remember
@@ -184,16 +177,19 @@ class ChatHandler:
         )
         turn.answering = True
         await self._send(context, turn, reply.text, greeting=greeting)
-        self._log_reply(
-            turn,
-            reply,
-            session_lang_set=requested_language is not None,
-            injection_suspected=injection_suspected,
-        )
+        self._log_reply(turn, reply, injection_suspected=injection_suspected)
 
         # The employee has the answer: from here on failures are only logged, each on its own.
         if greeting is not None:
             await self._after_reply(turn, "welcomed", services.identity.mark_welcomed(employee_id))
+        if reply.requested_language is not None:
+            await self._after_reply(
+                turn,
+                "reply_language",
+                services.sessions.set_reply_language(
+                    employee_id, reply.requested_language, message_id=message_id
+                ),
+            )
         # Without the greeting and the notice, which the model would imitate in later turns.
         await self._after_reply(
             turn,
@@ -295,9 +291,7 @@ class ChatHandler:
                 "chat.enqueue_failed", employee_id=employee_id, error_type=type(exc).__name__
             )
 
-    def _log_reply(
-        self, turn: _Turn, reply: AgentReply, *, session_lang_set: bool, injection_suspected: bool
-    ) -> None:
+    def _log_reply(self, turn: _Turn, reply: AgentReply, *, injection_suspected: bool) -> None:
         log.info(
             "chat.reply",
             employee_id=turn.employee_id,
@@ -307,7 +301,7 @@ class ChatHandler:
             prompt_tokens=reply.usage.prompt_tokens,
             completion_tokens=reply.usage.completion_tokens,
             lang=turn.lang,
-            session_lang_set=session_lang_set,
+            session_lang_set=reply.requested_language is not None,
             injection_suspected=injection_suspected,
         )
 

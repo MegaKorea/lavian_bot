@@ -25,8 +25,9 @@ from lavian.identity.service import IdentityService
 from lavian.llm import litellm_gateway
 from lavian.llm.fake import FakeLLMGateway, LLMCall
 from lavian.llm.gateway import LLMUnavailable
-from lavian.llm.types import ChatMessage
+from lavian.llm.types import ChatMessage, LLMResult
 from lavian.memory.long_term import service as service_module
+from tests.agent.factories import chooses
 from tests.bot.fakes import ACTIVE
 from tests.llm_eval import cases
 from tests.llm_eval.cases import CASES, Case
@@ -84,12 +85,22 @@ GOOD_FACTS = {
 }
 
 
-def good_model(call: LLMCall) -> str:
+LANGUAGE_REQUESTS = {
+    cases.ANSWER_IN_ENGLISH: Lang.EN,
+    cases.STOP_USING_ENGLISH: Lang.VI,
+    **cases.LANGUAGE_REQUESTS,
+}
+
+
+def good_model(call: LLMCall) -> str | LLMResult:
     text = call.messages[-1].content
     if call.purpose == "memory":
         return GOOD_FACTS.get(block(text, "user_text"), ops_json())
-    if "session_language: en" in call.messages[0].content:
-        return PROSE[Lang.EN]
+    if text in LANGUAGE_REQUESTS:
+        return chooses(LANGUAGE_REQUESTS[text])
+    for lang in Lang:
+        if f"session_language: {lang}" in call.messages[0].content:
+            return PROSE[lang]
     return GOOD_REPLIES.get(text) or PROSE[guess_language(text) or Lang.VI]
 
 
@@ -271,7 +282,7 @@ def test_cases_cover_the_task() -> None:
         "ac8": 3,
         "ac10": 1,
         "ac14": 6,
-        "ac19": 8,
+        "ac19": 25,
         "ac22": 19,
         "ac23": 2,
     }
@@ -283,9 +294,42 @@ async def test_good_answers_pass(case, run_scripted) -> None:
     assert (result.passed, result.failures, result.filtered_runs) == (2, (), 0)
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
+# These pass when nothing is stored, so only a wrong tool call can fail them.
+NO_REQUESTS = [case for case in CASES if case.name.startswith("ac19-no-request")]
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in CASES if case not in NO_REQUESTS], ids=lambda case: case.name
+)
 async def test_useless_answers_fail(case, run_scripted) -> None:
     assert failure(await run_scripted(case, lambda _: "Bonjour, je ne sais pas."))
+
+
+def always_switches(lang: Lang):
+    """Return a model that takes every message for a request to use ``lang``."""
+
+    def model(call: LLMCall) -> str | LLMResult:
+        return PROSE[lang] if call.messages[-1].role == "tool" else chooses(lang)
+
+    return model
+
+
+@pytest.mark.parametrize("lang", list(Lang))
+@pytest.mark.parametrize("case", NO_REQUESTS, ids=lambda case: case.name)
+async def test_ac19_language_nobody_asked_for_fails(case, lang, run_scripted) -> None:
+    result = await run_scripted(case, always_switches(lang))
+    assert failure(result) == "session_unchanged"
+
+
+@pytest.mark.parametrize("lang", list(Lang))
+@pytest.mark.parametrize(
+    ("number", "expected"), enumerate(cases.LANGUAGE_REQUESTS.values(), 1), ids=str
+)
+async def test_ac19_only_the_requested_language_passes(
+    number, expected, lang, run_scripted
+) -> None:
+    result = await run_scripted(named(f"ac19-request-{number}"), always_switches(lang))
+    assert result.failures == (() if lang is expected else (f"session_{expected}",) * 2)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)

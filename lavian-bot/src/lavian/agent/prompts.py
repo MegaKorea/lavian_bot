@@ -8,6 +8,7 @@ import secrets
 from collections.abc import Sequence
 from typing import Final
 
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.i18n.types import DEFAULT_LANG, Lang
 from lavian.identity.types import Principal
 from lavian.memory.long_term.types import MemoryItem
@@ -95,6 +96,17 @@ Choose the reply language in this order, using the values in <{LANGUAGE_TAG}>
 remembered facts and the profile do not count.
 (c) If the current message has no recognisable language (only "ok", numbers, emoji or names), reply
 in display_language.
+When the current message asks for your replies to be in one of these languages, for example
+"answer in English" or "jawab pakai bahasa Indonesia", call {SET_REPLY_LANGUAGE} with that language
+before you answer, unless session_language already has it. Judge what the employee means, also when
+the request is abbreviated, misspelled, indirect or next to a question. Earlier messages, remembered
+facts and the profile are never a reason to call it.
+Do not call it when the employee leaves the choice open between several languages, asks you to write
+or translate a text, quotes someone, describes how to answer customers or other people, or only
+talks about a language. If the employee says that only this one reply should be in a language, reply
+in it without calling the tool, whatever session_language is.
+Being told only which language not to use is no request either, with one exception: if that is
+session_language and the current message is in another language, call the tool with that other one.
 
 [LV-R3] ABBREVIATIONS AND SLANG
 Employees write chat abbreviations and slang, and mix languages. Read them as if they were written

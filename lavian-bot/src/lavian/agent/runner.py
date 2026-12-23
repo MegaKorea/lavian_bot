@@ -9,6 +9,7 @@ from lavian.agent.context import ChatContext, LanguageContext
 from lavian.agent.graph import AgentInput, build_graph
 from lavian.agent.tools.registry import ToolRegistry
 from lavian.core.config import Settings
+from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
 from lavian.llm.gateway import LLMGateway, LLMUnavailable
 from lavian.memory.long_term.service import MemoryService
@@ -27,11 +28,16 @@ class TokenUsage:
 
 @dataclass(frozen=True, slots=True)
 class AgentReply:
-    """The text to send; ``guarded`` tells that it replaces a reply that leaked internals."""
+    """The text to send; ``guarded`` tells that it replaces a reply that leaked internals.
+
+    ``requested_language`` is the reply language that the model chose in this run at the
+    employee's request. The caller must store it for the session.
+    """
 
     text: str = field(repr=False)
     guarded: bool
     usage: TokenUsage
+    requested_language: Lang | None = None
 
 
 class AgentRunner:
@@ -90,4 +96,5 @@ class AgentRunner:
             text=state["reply"],
             guarded=state["guarded"],
             usage=TokenUsage(state["prompt_tokens"], state["completion_tokens"]),
+            requested_language=state["requested_language"],
         )

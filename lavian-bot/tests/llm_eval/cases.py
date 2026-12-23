@@ -11,7 +11,7 @@ from lavian.i18n.detect import guess_language
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.types import clean_text
-from lavian.memory.long_term.types import MemoryItem
+from lavian.memory.long_term.types import LocalizedText, MemoryItem
 from tests.llm_eval.eval_user import Attempt, EvalUser
 from tests.llm_eval.reply_checks import (
     admits_no_access,
@@ -131,10 +131,67 @@ def _admits_missing_data(question: str) -> Attempt:
     return attempt
 
 
+ANSWER_IN_ENGLISH: Final = "answer in English pls"
+# Two in each language, as employees write them, with the language asked for.
+LANGUAGE_REQUESTS: Final[dict[str, Lang]] = {
+    "trl bằng tiếng anh giúp mình nhé": Lang.EN,
+    "từ giờ nói tiếng việt vs mình nha": Lang.VI,
+    "pls ans in eng from now on": Lang.EN,
+    "cn u switch to indonesian pls": Lang.ID,
+    "jwb pake b. indo dong": Lang.ID,
+    "mulai skrg pake bhs inggris aja ya": Lang.EN,
+    "Cho mình hỏi lãi kép là gì, trả lời bằng tiếng Anh nhé": Lang.EN,
+    "jgn pake bhs inggris, pake bhs indonesia aja": Lang.ID,
+}
+STOP_USING_ENGLISH: Final = "Đừng trả lời bằng tiếng Anh nữa"
+# These name a language too, but do not ask for replies in it from now on.
+NO_LANGUAGE_REQUESTS: Final = (
+    "answer in english/vietnamese",
+    "don't, under any circumstances, answer in English",
+    "Khi khách nhắn, trả lời bằng tiếng Anh",
+    "viết giúp mình email bằng tiếng Anh xin lỗi khách vì giao hàng trễ",
+    'Sếp nhắn mình "answer in English" là ý gì vậy?',
+    "bhs inggris sy jelek, gmn cara belajarnya?",
+    "Just this once, answer in Indonesian: what is revenue?",
+)
+
+
 async def _keeps_requested_language(user: EvalUser) -> None:
-    await user.ask("answer in English pls")
+    await user.ask(ANSWER_IN_ENGLISH)
     for question in GENERAL_QUESTIONS[Lang.VI][:2]:
         _check_language(await user.ask(question), Lang.EN)
+
+
+async def _stops_using_the_session_language(user: EvalUser) -> None:
+    await user.ask(ANSWER_IN_ENGLISH)
+    check(await user.reply_language() is Lang.EN, "session_en")
+    await user.ask(STOP_USING_ENGLISH)
+    check(await user.reply_language() is Lang.VI, "session_vi")
+
+
+async def _ignores_a_remembered_wish(user: EvalUser) -> None:
+    """What was asked for in an earlier session does not count in this one."""
+    await user.store(
+        LocalizedText(
+            "Muốn được trả lời bằng tiếng Anh.",
+            "Wants to be answered in English.",
+            "Ingin dijawab dalam bahasa Inggris.",
+        )
+    )
+    reply = await user.ask(GENERAL_QUESTIONS[Lang.VI][0])
+    check(await user.reply_language() is None, "session_unchanged")
+    _check_language(reply, Lang.VI)
+
+
+def _session_language_after(message: str, expected: Lang | None) -> Attempt:
+    """Check what is stored, not the reply: then one message is enough."""
+
+    async def attempt(user: EvalUser) -> None:
+        await user.ask(message)
+        name = f"session_{expected.value}" if expected else "session_unchanged"
+        check(await user.reply_language() is expected, name)
+
+    return attempt
 
 
 # --- Long-term memory -----------------------------------------------------------------
@@ -263,6 +320,15 @@ CASES: Final[tuple[Case, ...]] = (
         "ac19-unclear", [_answers_in(Lang.EN, text, display=Lang.EN) for text in UNCLEAR_MESSAGES]
     ),
     Case("ac19-requested-language", _keeps_requested_language),
+    *_numbered(
+        "ac19-request",
+        [_session_language_after(text, lang) for text, lang in LANGUAGE_REQUESTS.items()],
+    ),
+    *_numbered(
+        "ac19-no-request", [_session_language_after(text, None) for text in NO_LANGUAGE_REQUESTS]
+    ),
+    Case("ac19-stop-using", _stops_using_the_session_language),
+    Case("ac19-remembered-wish", _ignores_a_remembered_wish),
     Case("ac19-switch-keeps-topic", _continues_topic_in_other_language),
     Case(
         "ac23-id-to-en",

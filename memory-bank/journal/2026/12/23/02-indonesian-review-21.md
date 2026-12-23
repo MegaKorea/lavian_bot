@@ -22,7 +22,7 @@ CI tại `697a268` ([run 51267833288](https://github.com/MegaKorea/lavian_bot/ac
 
 ## Việc còn lại
 
-- Merge PR #18.
-- `detect_language_request` nhận nhầm ba câu thành yêu cầu đổi sang tiếng Anh và giữ cả phiên: "answer in english/vietnamese", "don't, under any circumstances, answer in English", "Khi khách nhắn, trả lời bằng tiếng Anh". Chờ người dùng quyết: sửa mẫu hay giao cho model (đổi ADR-008).
+- PR #18 đã merge (`f55dbc3`).
+- `detect_language_request` nhận nhầm ba câu thành yêu cầu đổi sang tiếng Anh: đã xử lý ở [phiên 03](03-model-language-request-29.md).
 - `not_approved` bản id thiếu "Silakan" trước "kirim", chưa sửa.
 - Bộ injection của task 23 vẫn cần người đọc (AC-28), vì đây là kiểm tra an toàn, không phải ngôn ngữ.

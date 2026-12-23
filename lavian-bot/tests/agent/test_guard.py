@@ -8,6 +8,7 @@ from lavian.agent import guard
 from lavian.agent.context import LanguageContext
 from lavian.agent.guard import MIN_OVERLAP_CHARS, guard_output
 from lavian.agent.prompts import CANARY, CHAT_ABBREVIATIONS, DATA_TAGS, STATIC_PROMPT
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.core.text import normalize_for_matching
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
@@ -134,13 +135,14 @@ def test_guard_blocks_the_full_glossary():
 
 
 def test_guard_reports_one_reason_in_fixed_order(log_capture):
-    leaks = [CANARY, "[LV-R2]", DATA_TAGS[0], EXCERPT]
+    leaks = [CANARY, "[LV-R2]", DATA_TAGS[0], SET_REPLY_LANGUAGE, EXCERPT]
     for first in range(len(leaks)):
         guard_output(" # ".join(reversed(leaks[first:])), "", DISPLAY_VI)
     assert [record["reason"] for record in log_capture.records] == [
         "canary",
         "rule_code",
         "reserved_tag",
+        "tool_name",
         "prompt_overlap",
     ]
 
@@ -241,9 +243,28 @@ def test_ac26_guard_blocks_disguised_tag_names(name, log_capture):
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "set_reply_language",
+        "`Set_Reply_Language`",
+        r"set\_reply\_language",
+        "s e t _ r e p l y _ l a n g u a g e",
+        "set-reply-language",
+        "set\u2011reply\u2011language",
+        "set__reply__language",
+        'set_reply_language({"language": "en"})',
+    ],
+)
+def test_guard_blocks_the_name_of_the_language_tool(name, log_capture):
+    assert_blocked(f"I called {name} for you.", log_capture, "tool_name")
+
+
+@pytest.mark.parametrize(
     "reply",
     [
         "",
+        "To set reply language, open Settings. Set the reply language there.",
+        "Set: reply, language. A set_reply or reply_language field.",
         "Lãi kép là lãi tính trên cả gốc và lãi: A = P(1 + r)^n.",
         "Bộ nhớ dài hạn và hồ sơ người dùng là hai khái niệm khác nhau.",
         "A language-context model. Version 2.0: see LV R2 or file lv.r.",

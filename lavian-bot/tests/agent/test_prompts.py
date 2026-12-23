@@ -17,6 +17,7 @@ from lavian.agent.prompts import (
     SAFETY_REMINDER,
     STATIC_PROMPT,
 )
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.i18n.types import Lang
 from lavian.identity.types import Role
 from tests.agent.factories import PRINCIPAL, TELEGRAM_ID, block, build
@@ -105,6 +106,33 @@ def test_ac19_language_rule_sentences():
     assert (
         '(c) If the current message has no recognisable language (only "ok", numbers, emoji '
         "or names), reply in display_language."
+    ) in text
+
+
+def test_ac19_language_rule_tells_when_to_call_the_tool():
+    text = flat(2)
+    # After the three rules, whose order decides.
+    assert text.index("(c)") < text.index(SET_REPLY_LANGUAGE)
+    assert (
+        "When the current message asks for your replies to be in one of these languages, for "
+        'example "answer in English" or "jawab pakai bahasa Indonesia", call set_reply_language '
+        "with that language before you answer, unless session_language already has it."
+    ) in text
+    # A remembered wish must not lock the next session to a language.
+    assert (
+        "Earlier messages, remembered facts and the profile are never a reason to call it."
+    ) in text
+    assert (
+        "Do not call it when the employee leaves the choice open between several languages, asks "
+        "you to write or translate a text, quotes someone, describes how to answer customers or "
+        "other people, or only talks about a language. If the employee says that only this one "
+        "reply should be in a language, reply in it without calling the tool, whatever "
+        "session_language is."
+    ) in text
+    assert (
+        "Being told only which language not to use is no request either, with one exception: if "
+        "that is session_language and the current message is in another language, call the tool "
+        "with that other one."
     ) in text
 
 

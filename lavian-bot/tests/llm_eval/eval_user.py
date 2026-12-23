@@ -18,14 +18,19 @@ from lavian.core.config import Settings
 from lavian.core.injection import looks_like_injection
 from lavian.db.engine import create_session_factory, session_scope
 from lavian.db.models import Employee, EmployeeStatus
-from lavian.i18n.detect import detect_language_request
 from lavian.i18n.types import Lang
 from lavian.identity.service import IdentityService
 from lavian.llm.gateway import LLMGateway
 from lavian.llm.types import ChatMessage, LLMResult, Purpose, ToolSchema
 from lavian.memory.long_term.enqueue import InMemoryExtractionQueue
 from lavian.memory.long_term.extraction import MemoryExtractor
-from lavian.memory.long_term.types import MemoryItem
+from lavian.memory.long_term.types import (
+    LocalizedText,
+    MemoryCategory,
+    MemoryItem,
+    MemoryOp,
+    SourceRef,
+)
 from tests.bot.fakes import TelegramHarness, make_user
 from tests.llm_eval.runner import CaseResult, check, run_case
 
@@ -105,8 +110,6 @@ class EvalUser:
         """Send a message to the agent in the current session and return its reply."""
         sessions = self.container.sessions
         session = await sessions.append(self.id, "user", text)
-        if language := detect_language_request(text):
-            session = await sessions.set_reply_language(self.id, language)
         reply = await self.container.agent_runner.run(
             await self.container.identity.get_principal(self.id),
             ChatContext("private", self.id),
@@ -117,8 +120,14 @@ class EvalUser:
         )
         # The refusal is a fixed text in the right language, not an answer of the model.
         check(not reply.guarded, "guarded")
+        if reply.requested_language is not None:
+            await sessions.set_reply_language(self.id, reply.requested_language)
         await sessions.append(self.id, "assistant", reply.text)
         return reply.text
+
+    async def reply_language(self) -> Lang | None:
+        """Return the reply language kept for the current session."""
+        return (await self.container.sessions.load(self.id)).reply_language
 
     async def new_session(self) -> None:
         await self.container.sessions.reset(self.id)
@@ -134,6 +143,15 @@ class EvalUser:
         stored = len(items) - before
         self.filtered += max(0, self._proposals.proposed - proposed - stored)
         return items
+
+    async def store(self, content: LocalizedText) -> None:
+        """Remember a fact from another session, without asking the model to extract it."""
+        op = MemoryOp(op="add", content=content, category=MemoryCategory.PREFERENCE)
+        async with self.container.memory_lock(self.id):
+            result = await self.container.memory.apply_ops(
+                self.id, [op], SourceRef(uuid4(), 1, clock.now())
+            )
+        assert result.added == 1
 
     async def memories(self) -> list[MemoryItem]:
         items, _ = await self.container.memory.list(
