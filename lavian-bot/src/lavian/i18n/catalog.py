@@ -11,7 +11,8 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "too_long": {
         Lang.VI: "Tin nhắn quá dài (tối đa {max} ký tự). Anh/chị vui lòng rút gọn hoặc chia nhỏ.",
         Lang.EN: "Your message exceeds {max} characters. Please shorten or split it.",
-        Lang.ID: "Pesan Anda melebihi {max} karakter. Silakan persingkat atau bagi pesan.",
+        Lang.ID: "Pesan Anda melebihi {max} karakter. Silakan persingkat atau bagi menjadi "
+        "beberapa pesan.",
     },
     "rate_window.minute": {Lang.VI: "phút", Lang.EN: "minute", Lang.ID: "menit"},
     "rate_window.day": {Lang.VI: "ngày", Lang.EN: "day", Lang.ID: "hari"},
@@ -285,7 +286,7 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.VI: "Xin lỗi, mình không thể hỗ trợ yêu cầu này. Anh/chị cần mình giúp việc gì khác "
         "không?",
         Lang.EN: "Sorry, I cannot help with this request. Is there anything else I can do for you?",
-        Lang.ID: "Maaf, saya tidak dapat membantu permintaan ini. Apakah ada hal lain yang bisa "
+        Lang.ID: "Maaf, saya tidak dapat memenuhi permintaan ini. Apakah ada hal lain yang bisa "
         "saya bantu?",
     },
     "new.done": {
@@ -306,7 +307,7 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "cmd.forget.desc": {
         Lang.VI: "Xoá toàn bộ ghi nhớ",
         Lang.EN: "Delete all remembered items",
-        Lang.ID: "Hapus semua ingatan",
+        Lang.ID: "Hapus semua memori tentang Anda",
     },
     "cmd.lang.desc": {
         Lang.VI: "Chọn ngôn ngữ hiển thị",
@@ -366,7 +367,7 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "forget.confirm": {
         Lang.VI: "Xoá toàn bộ ghi nhớ về anh/chị?",
         Lang.EN: "Delete everything I remember about you?",
-        Lang.ID: "Hapus semua ingatan tentang Anda?",
+        Lang.ID: "Hapus semua memori tentang Anda?",
     },
     "forget.btn_yes": {
         Lang.VI: "Có",
@@ -381,7 +382,7 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "forget.done": {
         Lang.VI: "Đã xoá toàn bộ ghi nhớ.",
         Lang.EN: "Deleted everything I remembered.",
-        Lang.ID: "Semua ingatan telah dihapus.",
+        Lang.ID: "Semua memori tentang Anda telah dihapus.",
     },
     "forget.cancelled": {
         Lang.VI: "Đã huỷ, không xoá gì.",
