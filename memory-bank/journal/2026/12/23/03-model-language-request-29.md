@@ -24,9 +24,12 @@ Mẫu cứng `detect_language_request` nhận nhầm "Khi khách nhắn, trả l
 - Tại máy: pytest 4740 đạt, 251 bỏ qua (đa số vì không có PostgreSQL), 40 xfail. Ruff, mypy và spec lint đạt.
 - `tests/acceptance` trên SQLite thay thế: 125 đạt, chạy trước khi sửa góp ý review.
 - Review độc lập: vòng 1 CHANGES NEEDED (một lỗi major ở quy tắc cho model), vòng 2 APPROVED.
+- CI tại `5ccec90` ([run 51279394426](https://github.com/MegaKorea/lavian_bot/actions/runs/51279394426)): `verify` 4987 đạt, 4 bỏ qua; `compose` với PostgreSQL và Redis thật 196 đạt, không bỏ qua.
+- Validator: đạt phần server của AC-19, chuyển `done`.
 - **Chưa chạy:** model thật. Test chỉ chứng minh phần server; model có gọi đúng lúc hay không phải chờ eval của TASK-001-17.
 
 ## Việc còn lại
 
-- CI đạt thì validate 29, rồi merge (người dùng đã đồng ý).
+- Chạy eval của TASK-001-17 để biết model có nhận đúng yêu cầu đổi ngôn ngữ không.
+- `session_lang_set` trong log cho biết model đã chọn, không chắc đã lưu được vào phiên.
 - Giới hạn nằm trong đặc tả: gửi câu trả lời lỗi hoặc lượt gọi thứ hai lỗi thì ngôn ngữ không được lưu, nhân viên nhắn lại.
