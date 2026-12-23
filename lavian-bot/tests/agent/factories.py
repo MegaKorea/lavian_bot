@@ -1,12 +1,14 @@
-"""Builders of the objects a prompt is made from."""
+"""Builders of the objects a prompt is made from, and of a model's answer."""
 
+import json
 from datetime import UTC, datetime
 from uuid import UUID
 
 from lavian.agent.context import LanguageContext, build_messages
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.i18n.types import Lang
 from lavian.identity.types import EmployeeStatus, Principal, Role
-from lavian.llm.types import ChatMessage
+from lavian.llm.types import ChatMessage, LLMResult, ToolCall
 from lavian.memory.long_term.types import LocalizedText, MemoryCategory, MemoryItem, SourceRef
 from lavian.memory.short_term import Session, SessionMessage
 
@@ -69,3 +71,9 @@ def build(
 def block(text: str, tag: str) -> str:
     """Return the content of the last block with this tag; the rules mention the names earlier."""
     return text.rpartition(f"<{tag}>\n")[2].partition(f"\n</{tag}>")[0]
+
+
+def chooses(language: str) -> LLMResult:
+    """Return the answer of a model that asks to keep a reply language."""
+    arguments = json.dumps({"language": language})
+    return LLMResult(text="", tool_calls=(ToolCall("1", SET_REPLY_LANGUAGE, arguments),))

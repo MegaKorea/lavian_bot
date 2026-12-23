@@ -144,7 +144,7 @@ uv run pytest -q tests/acceptance -rs
 ## Chạy LLM eval
 
 Kiểm tra hành vi của model thật (ngôn ngữ trả lời, câu hỏi nối tiếp, bộ nhớ dài hạn). **Mỗi lần chạy tốn tiền**:
-khoảng 136–204 lời gọi model, chưa tính lần gateway thử lại khi nhà cung cấp lỗi. CI không chạy bộ này.
+khoảng 194–315 lời gọi model, chưa tính lần gateway thử lại khi nhà cung cấp lỗi. CI không chạy bộ này.
 
 Cần `LLM_API_KEY`, `LLM_MODEL`, `LLM_MEMORY_MODEL` trong `.env` hoặc biến môi trường, cùng PostgreSQL và Redis của
 Docker Compose. Hai biến `TEST_*` chỉ đọc từ biến môi trường:

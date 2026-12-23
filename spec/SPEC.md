@@ -9,7 +9,7 @@ _Generated 2026-12-23 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 24/28 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 25/29 |
 
 ### Designs
 | ID | REQ | Status |
@@ -47,6 +47,7 @@ _Generated 2026-12-23 — do not edit between the markers._
 | [TASK-001-26](tasks/TASK-001-26.md) | Xoá bộ nhớ chặn cả lượt đang xử lý (AC-13) | lavian-bot | S | TASK-001-08, TASK-001-11, TASK-001-12 | `done` |
 | [TASK-001-27](tasks/TASK-001-27.md) | Quên lượt trước cả khi hết lượt ngày và sát /new (AC-14) | lavian-bot | M | TASK-001-11, TASK-001-16, TASK-001-24 | `done` |
 | [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `done` |
+| [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 
 ### Test plans
 | ID | Task | Status |
@@ -72,7 +73,7 @@ _Generated 2026-12-23 — do not edit between the markers._
 | [ADR-005](adr/ADR-005.md) | Điều phối agent: LangGraph StateGraph không dùng checkpointer, tool registry lọc theo quyền | `proposed` | 2026-12-18 |
 | [ADR-006](adr/ADR-006.md) | Danh tính và phân quyền: Telegram user ID, admin duyệt tay, vai trò cố định, cache Principal 60 giây | `proposed` | 2026-12-18 |
 | [ADR-007](adr/ADR-007.md) | Văn bản cố định đa ngôn ngữ: catalog dict Python trong code, không dùng gettext/Fluent | `proposed` | 2026-12-18 |
-| [ADR-008](adr/ADR-008.md) | Chọn ngôn ngữ trả lời: model tự theo ngôn ngữ tin nhắn theo quy tắc prompt, yêu cầu đổi ngôn ngữ phát hiện tất định và lưu theo phiên, không thêm thư viện nhận diện ngôn ngữ | `proposed` | 2026-12-18 |
+| [ADR-008](adr/ADR-008.md) | Chọn ngôn ngữ trả lời: model tự theo ngôn ngữ tin nhắn theo quy tắc prompt, tự nhận ra yêu cầu đổi ngôn ngữ và lưu theo phiên qua công cụ, không thêm thư viện nhận diện ngôn ngữ | `proposed` | 2026-12-18 |
 | [ADR-009](adr/ADR-009.md) | Mục nhớ đa ngôn ngữ: extractor sinh sẵn bản vi/en/id lúc trích xuất, lưu jsonb, không dịch lúc hiển thị | `proposed` | 2026-12-18 |
 | [ADR-010](adr/ADR-010.md) | Chống prompt injection đa ngôn ngữ: chuẩn hoá văn bản + bộ phát hiện tất định làm tín hiệu phụ, không chặn tin; quyền vẫn chỉ từ DB | `proposed` | 2026-12-18 |
 <!-- AUTO-INDEX:END -->

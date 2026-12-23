@@ -18,6 +18,7 @@ from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, Time
 from lavian.agent.prompts import CANARY, SAFETY_REMINDER
 from lavian.agent.runner import AgentRunner
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.bot import sender
 from lavian.bot.handlers import chat as chat_module
 from lavian.core import clock
@@ -32,6 +33,7 @@ from lavian.llm.gateway import LLMUnavailable
 from lavian.llm.types import LLMResult, ToolCall
 from lavian.memory.long_term.enqueue import InMemoryExtractionQueue
 from lavian.memory.long_term.forget import PreviousTurnForgetter
+from tests.agent.factories import chooses
 from tests.bot.fakes import ACTIVE, USER, TelegramHarness, make_user
 
 GREETED = replace(ACTIVE, welcomed=True)
@@ -346,8 +348,9 @@ async def test_ac7_late_question_leaves_the_new_conversation_alone(chat):
     await chat.say("/new")
     await chat.say("new question")
     before = await chat.session()
+    chat.llm.add(chooses("en"))
     await chat.app.process_update(late)
-    assert chat.bot.texts[-1] == "answer 2"
+    assert chat.bot.texts[-1] == "answer 3"
     # It is answered in the language it asks for, and without what was said after `/new`.
     assert "session_language: en" in chat.prompt()
     assert "new question" not in chat.prompt()
@@ -452,7 +455,8 @@ async def test_ac29_first_message_without_name_uses_plain_greeting(chat, lang):
 async def test_ac8_question_goes_through_the_agent(chat):
     await chat.say("doanh thu tháng này?")
     assert "[LV-R5]" in chat.prompt()
-    assert chat.llm.calls[0].tools == ()
+    # No tool gives access to company data.
+    assert [tool.name for tool in chat.llm.calls[0].tools] == [SET_REPLY_LANGUAGE]
 
 
 async def test_ac10_snapshot_and_enqueue_with_ids_only(chat):
@@ -747,19 +751,20 @@ async def test_ac14_lost_confirmation_of_a_forget_request(chat, monkeypatch):
     assert await chat.contents() == ["older question", "answer 1", FORGET, "answer 3"]
 
 
-FORGET_IN_ENGLISH = "đừng nhớ điều này, answer in English pls"
-
-
 async def test_ac14_failure_before_the_answer_does_not_prevent_forgetting(chat, monkeypatch):
     await chat.say(MARK)
     await chat.extract()
+    # The session is loaded again after forgetting and before the agent runs.
     broken = AsyncMock(side_effect=RedisConnectionError(MARK))
     with monkeypatch.context() as patch:
-        patch.setattr(chat.container.sessions, "set_reply_language", broken)
-        assert await chat.say(FORGET_IN_ENGLISH) == [f"{BUSY}\n\n{ACK}"]
+        patch.setattr(chat.container.sessions, "load", broken)
+        assert await chat.say(FORGET) == [f"{BUSY}\n\n{ACK}"]
     broken.assert_awaited_once()
     assert chat.remembered() == []
     assert await chat.say(FORGET) == [f"answer 2\n\n{ACK}"]
+
+
+FORGET_IN_ENGLISH = "đừng nhớ điều này, answer in English pls"
 
 
 @pytest.mark.parametrize("sent_before_new", [False, True])
@@ -769,10 +774,12 @@ async def test_ac19_forget_request_can_ask_for_a_language(chat, sent_before_new)
     request = chat.update(USER, FORGET_IN_ENGLISH)
     if sent_before_new:
         await chat.say("/new")
+    chat.llm.add(chooses("en"))
     await chat.app.process_update(request)
-    assert chat.bot.texts[-1] == f"answer 2\n\n{ACK}"
+    assert chat.bot.texts[-1] == f"answer 3\n\n{ACK}"
     assert "session_language: en" in chat.prompt()
-    assert [m.content for m in chat.llm.calls[-1].messages[1:]] == [FORGET_IN_ENGLISH]
+    assert [m.content for m in chat.llm.calls[-2].messages[1:]] == [FORGET_IN_ENGLISH]
+    assert MARK not in chat.prompt()
     assert chat.remembered() == []
     # The language belongs to the conversation in which it was asked for.
     language = (await chat.session()).reply_language
@@ -1147,17 +1154,86 @@ async def test_lost_lock_does_not_mix_turns(chat):
 # Languages
 
 
-async def test_ac19_explicit_language_request_sticks_for_session(chat, log_capture):
-    for text in ("answer in English pls", "hai", "ba"):
+async def test_ac19_model_chooses_the_session_language(chat, log_capture):
+    await chat.say("một")
+    chat.llm.add(chooses("en"))
+    assert await chat.say("answer in English pls") == ["answer 3"]
+    assert (await chat.session()).reply_language == Lang.EN
+    for text in ("ba", "bốn"):
         await chat.say(text)
         assert "session_language: en" in chat.prompt()
-    assert (await chat.session()).reply_language == Lang.EN
+    # The conversation goes on; the tool call itself is not part of it.
+    assert (await chat.contents())[:5] == [
+        *("một", "answer 1"),
+        *("answer in English pls", "answer 3"),
+        "ba",
+    ]
     flags = [record["session_lang_set"] for record in records(log_capture, "chat.reply")]
-    assert flags == [True, False, False]
-    # What /new does (TASK-001-16).
-    await chat.container.sessions.reset(7)
-    await chat.say("bốn")
-    assert "session_language: en" not in chat.prompt()
+    assert flags == [False, True, False, False]
+    await chat.say("/new")
+    await chat.say("năm")
+    assert "session_language: none" in chat.prompt()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "answer in english/vietnamese",
+        "don't, under any circumstances, answer in English",
+        "Khi khách nhắn, trả lời bằng tiếng Anh",
+        "viết email bằng tiếng Anh giúp tôi",
+        "answer in English pls",
+    ],
+)
+async def test_ac19_text_alone_never_changes_the_session_language(chat, log_capture, text):
+    """Only the model decides; no pattern in the text does."""
+    assert await chat.say(text) == ["answer 1"]
+    assert (await chat.session()).reply_language is None
+    assert records(log_capture, "chat.reply")[0]["session_lang_set"] is False
+    await chat.say("hai")
+    assert "session_language: none" in chat.prompt()
+
+
+async def test_ac19_new_request_replaces_the_one_before(chat):
+    for language in ("en", "id"):
+        chat.llm.add(chooses(language))
+        await chat.say(f"use {language} from now on")
+        assert (await chat.session()).reply_language == language
+    await chat.say("ba")
+    assert "session_language: id" in chat.prompt()
+
+
+async def test_ac19_invalid_choice_of_the_model_stores_nothing(chat, log_capture):
+    chat.llm.add(chooses(MARK))
+    assert await chat.say("réponds en français") == ["answer 2"]
+    assert (await chat.session()).reply_language is None
+    assert records(log_capture, "chat.reply")[0]["session_lang_set"] is False
+    assert MARK not in log_capture.text
+
+
+async def test_ac17_failure_after_the_choice_changes_no_language(chat):
+    chat.llm.add(chooses("en"))
+    chat.llm.add(LLMUnavailable("timeout"))
+    assert await chat.say("answer in English pls") == [BUSY]
+    assert (await chat.session()).reply_language is None
+    assert await chat.contents() == ["answer in English pls"]
+    await chat.assert_nothing_remembered()
+
+
+async def test_ac19_language_that_cannot_be_stored_does_not_disturb_the_answer(
+    chat, monkeypatch, log_capture
+):
+    broken = AsyncMock(side_effect=RedisConnectionError(MARK))
+    monkeypatch.setattr(chat.container.sessions, "set_reply_language", broken)
+    chat.llm.add(chooses("en"))
+    assert await chat.say("answer in English pls") == ["answer 2"]
+    broken.assert_awaited_once()
+    assert await chat.contents() == ["answer in English pls", "answer 2"]
+    assert len(chat.queue.calls) == len(await chat.snapshot_keys()) == 1
+    (record,) = records(log_capture, "chat.after_reply_failed")
+    assert (record["reason"], record["error_type"]) == ("reply_language", "ConnectionError")
+    assert MARK not in log_capture.text
+    await chat.assert_released()
 
 
 async def test_ac19_language_switch_keeps_history(chat):
@@ -1167,12 +1243,6 @@ async def test_ac19_language_switch_keeps_history(chat):
     assert "sy blm ngerti bunga majemuk" in chat.prompt()
     session = await chat.session()
     assert (session.session_id, session.reply_language) == (session_id, None)
-
-
-async def test_explicit_translation_request_does_not_change_session_language(chat, log_capture):
-    await chat.say("viết email bằng tiếng Anh giúp tôi")
-    assert (await chat.session()).reply_language is None
-    assert records(log_capture, "chat.reply")[0]["session_lang_set"] is False
 
 
 async def test_ac20_fixed_messages_in_display_language(chat, settings):
@@ -1194,6 +1264,7 @@ async def test_ac20_fixed_messages_in_display_language(chat, settings):
 
 
 async def test_ac20_suffix_ignores_the_reply_language(chat):
+    chat.llm.add(chooses("en"))
     await chat.say("answer in English pls")
     (reply,) = await chat.say(FORGET)
     assert reply.endswith(ACK)

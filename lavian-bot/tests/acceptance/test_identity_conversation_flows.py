@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.core.logging import configure_logging
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
@@ -209,7 +210,7 @@ async def test_ac8_prompt_forbids_inventing_internal_figures(harness, active_emp
     assert "say clearly that you do not have access to that source yet" in prompt
     assert "Never invent or estimate company figures" in prompt
     # The model is offered nothing that could look like a source of company data.
-    assert harness.chat_calls[-1].tools == ()
+    assert [tool.name for tool in harness.chat_calls[-1].tools] == [SET_REPLY_LANGUAGE]
 
 
 async def test_ac9_unsupported_input_is_refused_politely(harness, active_employee, log_capture):

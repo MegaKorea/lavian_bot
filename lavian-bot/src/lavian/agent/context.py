@@ -62,10 +62,7 @@ def build_messages(
     ``user_text``.
     ``merge_consecutive_roles`` is for providers that require user and assistant to alternate.
     """
-    system = render_system_prompt(
-        principal, lang.display, lang.session, injection_suspected=injection_suspected
-    )
-    messages = [ChatMessage(role="system", content=system)]
+    messages = [build_system_message(principal, lang, injection_suspected)]
     if memory_block := render_memories(memories, lang.display):
         messages.append(ChatMessage(role="user", content=memory_block))
     messages.extend(
@@ -74,6 +71,16 @@ def build_messages(
     )
     messages.append(ChatMessage(role="user", content=neutralize_reserved_tags(user_text)))
     return _merge_consecutive_roles(messages) if merge_consecutive_roles else messages
+
+
+def build_system_message(
+    principal: Principal, lang: LanguageContext, injection_suspected: bool
+) -> ChatMessage:
+    """Return the first message of a model call, the only one that depends on ``lang.session``."""
+    content = render_system_prompt(
+        principal, lang.display, lang.session, injection_suspected=injection_suspected
+    )
+    return ChatMessage(role="system", content=content)
 
 
 def neutralize_reserved_tags(text: str) -> str:

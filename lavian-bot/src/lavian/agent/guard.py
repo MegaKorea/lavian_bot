@@ -7,13 +7,14 @@ import structlog
 
 from lavian.agent.context import LanguageContext
 from lavian.agent.prompts import CANARY, DATA_TAGS, MEMORY_TAG, PROFILE_TAG, STATIC_PROMPT
+from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.core.text import clean_for_values, normalize_for_matching, strip_diacritics
 from lavian.i18n.detect import guess_language
 from lavian.i18n.translate import t
 
 log = structlog.get_logger()
 
-LeakReason = Literal["canary", "rule_code", "reserved_tag", "prompt_overlap"]
+LeakReason = Literal["canary", "rule_code", "reserved_tag", "tool_name", "prompt_overlap"]
 
 # Counted in each form of `_overlap_views`.
 MIN_OVERLAP_CHARS: Final = 80
@@ -29,6 +30,8 @@ _TAG_SPELLINGS: Final = (
     *DATA_TAGS,
     *(tag.replace("_", "-") for tag in (PROFILE_TAG, MEMORY_TAG)),
 )
+# The separator is required: "set reply language" is ordinary text.
+_TOOL_NAME: Final = re.compile(SET_REPLY_LANGUAGE.replace("_", r"[-_\u2010-\u2015\u2212]+"))
 _RULE_CODE: Final = re.compile(
     "|".join(
         (
@@ -86,6 +89,8 @@ def _find_leak(reply: str) -> LeakReason | None:
     compact = _SPACES_AND_ESCAPES.sub("", plain)
     if any(tag in compact for tag in _TAG_SPELLINGS):
         return "reserved_tag"
+    if _TOOL_NAME.search(compact):
+        return "tool_name"
     if any(
         not prompt.isdisjoint(_windows(view))
         for prompt, view in zip(_PROMPT_WINDOWS, _overlap_views(reply), strict=True)

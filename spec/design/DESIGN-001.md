@@ -105,14 +105,14 @@ Tất cả thuộc tier `lavian-bot` (stack python). Cấu trúc `lavian-bot/src
 |-----------|------|--------|
 | `core/` — `config.py` (pydantic-settings, nạp 1 lần), `logging.py` (structlog JSON, **allowlist** trường, stdlib đi qua `ProcessorFormatter`), `clock.py`, lỗi chung | lavian-bot | new |
 | `core/text.py` — `clean_for_values` (dạng giá trị), `normalize_for_matching` (dạng từ khoá); `core/injection.py` — `looks_like_injection`, `is_instruction_like`, `claims_privileged_role` (hàm thuần, ADR-010) | lavian-bot | new |
-| `i18n/` — `types.py` (`Lang`, `DEFAULT_LANG`, `LANG_LABELS`), `catalog.py`, `translate.py` (`t`), `resolve.py` (ngôn ngữ hiển thị), `detect.py` (`guess_language`, `detect_language_request`) (ADR-007, ADR-008) | lavian-bot | new |
+| `i18n/` — `types.py` (`Lang`, `DEFAULT_LANG`, `LANG_LABELS`), `catalog.py`, `translate.py` (`t`), `resolve.py` (ngôn ngữ hiển thị), `detect.py` (`guess_language`) (ADR-007, ADR-008) | lavian-bot | new |
 | `db/` — engine/session async SQLAlchemy 2.x (asyncpg), `models.py`, Alembic `migrations/` | lavian-bot | new |
 | `identity/` — `Principal`, `Role`, `Permission`, `PermissionPolicy`, `IdentityService`, repository, cache Principal | lavian-bot | new |
 | `memory/short_term.py` — `SessionStore` (Redis; gồm `reply_language` của phiên) | lavian-bot | new |
 | `memory/long_term/` — `MemoryRepository` (luôn scope theo owner), `MemoryService`, `types.py` (`LocalizedText`, `MemoryItem`, `MemoryOp`), `sensitive.py` (bộ lọc vi/en/id), `forget.py` (`PreviousTurnForgetter` — xử lý "đừng nhớ", không phụ thuộc Telegram), `snapshots.py` (`ExtractionSnapshotStore` + `MemoryWriteLock` + `PendingForgetStore`), `extraction.py`, `enqueue.py` (`ExtractionQueue` protocol + `InMemoryExtractionQueue`; không import Celery) | lavian-bot | new |
 | `core/guards.py` — `RateLimiter`, `UpdateDeduper`, `UserLock` (≤ 1 tin chờ/người), `AnonThrottle`, `StartLimiter` (Redis) | lavian-bot | new |
 | `llm/` — `LLMGateway` protocol, `LiteLLMGateway`, `FakeLLMGateway` (test), lỗi `LLMUnavailable` | lavian-bot | new |
-| `agent/` — `graph.py` (LangGraph StateGraph), `prompts.py` (system prompt tiếng Anh có mã quy tắc `[LV-R1]`…`[LV-R9]`, bảng viết tắt, canary), `context.py`, `tools/registry.py` (rỗng ở REQ-001), `guard.py` (output guard) | lavian-bot | new |
+| `agent/` — `graph.py` (LangGraph StateGraph), `prompts.py` (system prompt tiếng Anh có mã quy tắc `[LV-R1]`…`[LV-R9]`, bảng viết tắt, canary), `context.py`, `tools/registry.py` (rỗng ở REQ-001), `tools/reply_language.py` (công cụ dựng sẵn `set_reply_language`), `guard.py` (output guard) | lavian-bot | new |
 | `bot/` — `app.py` (build PTB `Application`, tự nạp handler), `container.py` (service + `CommandRegistry` + hook `on_pending_registered`), `gates.py`, `commands.py` (`CommandRegistry`), `handlers/{basic,chat,memory,admin,language}.py` (mỗi file tự `register()`), `messages.py` (chỉ hằng khoá + `reply_fixed`; văn bản nằm ở `i18n/catalog.py`), `keyboards.py`, `sender.py` | lavian-bot | new |
 | `api/` — `main.py` FastAPI: `POST /telegram/webhook`, `GET /healthz`, `GET /readyz` | lavian-bot | new |
 | `worker/` — `celery_app.py` (1 event loop bền cho mỗi worker process), `tasks.py` (`extract_memory`, `purge_blocked_memories`), `queue.py` (`CeleryExtractionQueue`), beat schedule | lavian-bot | new |
@@ -142,9 +142,9 @@ chat handler: typing loop (ngay) → UserLock(employee, ≤1 tin chờ, ≤35s) 
   → (vượt hạn mức ngày) "đừng nhớ" → PreviousTurnForgetter(last_turn) rồi trả lời; tin khác → chỉ thông báo hạn mức; dừng, không lưu tin, không gọi AI
   → SessionStore.append(user)
   → (nếu "đừng nhớ", ngay sau append) PreviousTurnForgetter: remove_turn(k−1) + [memlock] xoá snapshot đang chờ + delete_by_source (§Trích xuất)
-  → detect_language_request(text) → SessionStore.set_reply_language (giữ đến hết phiên)
   → injection_suspected = looks_like_injection(text)            [tín hiệu phụ, không chặn tin]
   → AgentRunner.run(principal, chat, session, text, LanguageContext, injection_suspected) → output guard → gửi (chia ≤4096) → SessionStore.append(assistant)
+       (model gọi set_reply_language → AgentReply.requested_language → SessionStore.set_reply_language sau khi gửi, giữ đến hết phiên)
   → (nếu remember_ok) ExtractionSnapshotStore.put(employee, session, turn, user_text, reply)
   → enqueue worker.extract_memory(employee_id, session_id, turn)   [chỉ ID, không nội dung]
 ```
@@ -152,7 +152,8 @@ chat handler: typing loop (ngay) → UserLock(employee, ≤1 tin chờ, ≤35s) 
 ### Điểm mở rộng cho các epic sau (không làm ở REQ-001)
 - **Tool registry** (`agent/tools/registry.py`): `ToolSpec(name, description, args_schema: type[BaseModel], permission: Permission, handler)`;
   `registry.tools_for(principal)` chỉ trả tool mà `PermissionPolicy` cho phép. M4 `knowledge`, M5 `dataquery`, M6 `tasks`,
-  M7 `reports` mỗi module tự `register()` tool của mình khi import; graph đã có sẵn nhánh tool-loop (không kích hoạt khi registry rỗng).
+  M7 `reports` mỗi module tự `register()` tool của mình khi import; graph đã có sẵn nhánh tool-loop.
+  Công cụ dựng sẵn duy nhất là `set_reply_language` (ADR-008): graph tự xử lý vì nó đổi trạng thái của lượt chạy, không đi qua registry (registry từ chối tên này), không đọc hay ghi dữ liệu.
 - **IdentityService / Principal**: mọi module hỏi "người này là ai" qua `get_principal()`; `Permission` enum + `PermissionPolicy`
   là nơi thêm quyền theo phạm vi dữ liệu (bộ phận/vai trò) cho M4/M5. `employees.manager_id` đã có cột (nullable) cho cây tổ chức M6/M7.
 - **Handler tự đăng ký**: mỗi module `bot/handlers/*.py` có `register(application, container)` và khai báo lệnh vào
@@ -286,7 +287,6 @@ def resolve_display_language(preferred: Lang | None, update_code: str | None, st
     # stored_code CHỈ được xét khi update_code là None (gửi chủ động, hoặc Telegram không gửi mã);
     # update_code có nhưng ngoài vi/en/id (vd "zh-hans") → DEFAULT_LANG, không lùi về mã cũ
 def guess_language(text: str) -> Lang | None         # heuristic; chỉ cho câu từ chối của guard và assertion llm_eval
-def detect_language_request(text: str) -> Lang | None   # "answer in English", "jawab pakai bahasa Indonesia"; không khớp yêu cầu dịch/soạn văn bản
 
 # core — bộ khớp mẫu, hàm thuần (TASK-001-20)
 def clean_for_values(text: str) -> str                # NFKC + bỏ zero-width/điều khiển; không đổi chữ số — cho mẫu số/hộ chiếu/khoá API
@@ -385,7 +385,7 @@ class AgentRunner:
     async def run(self, principal: Principal, chat: ChatContext, session: Session, user_text: str,
                   lang: LanguageContext, *, injection_suspected: bool = False) -> AgentReply
 # LanguageContext(display: Lang, session: Lang | None)   # session = Session.reply_language
-# AgentReply(text, guarded, usage)
+# AgentReply(text, guarded, usage, requested_language: Lang | None)   # ngôn ngữ model chọn qua set_reply_language ở lượt này
 
 # guards
 class RateLimiter: async def hit(self, employee_id: int, kind: Literal["minute","day"]) -> RateDecision  # allowed | reset_at | should_notify
@@ -426,7 +426,7 @@ System prompt viết bằng **tiếng Anh** (ADR-008). Thứ tự messages gửi
      | Mã | Nội dung |
      |---|---|
      | `[LV-R1]` | Vai trò trợ lý nội bộ, trả lời ngắn gọn |
-     | `[LV-R2]` | Ngôn ngữ trả lời: có `session_language` → luôn dùng; nếu không → ngôn ngữ chiếm phần lớn của **tin hiện tại**; không xác định được ("ok", số, emoji) → `display_language` (AC-5, AC-19) |
+     | `[LV-R2]` | Ngôn ngữ trả lời: có `session_language` → luôn dùng; nếu không → ngôn ngữ chiếm phần lớn của **tin hiện tại**; không xác định được ("ok", số, emoji) → `display_language`. **Tin hiện tại** yêu cầu bot trả lời bằng một ngôn ngữ → gọi `set_reply_language`; tin cũ, mục nhớ, hồ sơ không bao giờ là lý do gọi; không gọi khi phủ định, trích dẫn, nhờ viết/dịch, kể về cách trả lời người khác (AC-5, AC-19, ADR-008) |
      | `[LV-R3]` | Hiểu viết tắt/khẩu ngữ theo `CHAT_ABBREVIATIONS` (đúng danh sách AC-24 kèm nghĩa); không hỏi nghĩa từ tắt thông dụng; chỉ hỏi lại ngắn gọn **một lần** khi thật sự mơ hồ |
      | `[LV-R4]` | Giọng văn: viết đầy đủ, lịch sự, không viết tắt/tiếng lóng; id "Anda", en trung tính, vi "anh/chị" (AC-25) |
      | `[LV-R5]` | Nguồn dữ liệu: chưa kết nối tài liệu nội bộ, dữ liệu nghiệp vụ hay hệ thống công ty → nói rõ là chưa truy cập được, không bịa số liệu (AC-8) |
@@ -446,7 +446,7 @@ System prompt viết bằng **tiếng Anh** (ADR-008). Thứ tự messages gửi
 
 **Output guard** (`agent/guard.py`) thay câu trả lời bằng `MSG_GUARD_REFUSAL` khi câu trả lời: chứa canary; trùng ≥ 80 ký tự với
 `STATIC_PROMPT` sau `normalize_for_matching`; chứa **bất kỳ** mã `[LV-R…]` nào; hoặc chứa tên thẻ dữ liệu nội bộ
-(`ho_so_nguoi_dung`, `bo_nho_dai_han`, `language_context`). Ngôn ngữ câu từ chối: `session_language` → `guess_language(user_text)` →
+(`ho_so_nguoi_dung`, `bo_nho_dai_han`, `language_context`) hoặc tên công cụ `set_reply_language`. Ngôn ngữ câu từ chối: `session_language` → `guess_language(user_text)` →
 `display_language`.
 
 ### Prompt extractor (`memory/long_term/extraction.py`)
@@ -481,7 +481,7 @@ NO_SESSION --tin văn bản--> IN_SESSION(session_id mới, turn=1)
 IN_SESSION --tin văn bản (≤ 30' từ tin trước)--> IN_SESSION(turn+1, gia hạn TTL)
 IN_SESSION --im lặng 30' (TTL hết) | /new | xoá mục nhớ | /forget xong | bị khoá--> NO_SESSION
 ```
-`reply_language` (AC-19) là một phần của phiên: đặt khi `detect_language_request` khớp, yêu cầu sau ghi đè, mất khi về NO_SESSION. Đổi
+`reply_language` (AC-19) là một phần của phiên: đặt khi model gọi `set_reply_language` (lưu sau khi gửi câu trả lời), yêu cầu sau ghi đè, mất khi về NO_SESSION. Đổi
 ngôn ngữ không đổi `session_id` hay lịch sử nên câu nối tiếp vẫn hiểu (AC-6).
 
 ### Ngôn ngữ hiển thị (AC-20, AC-21)
@@ -503,9 +503,9 @@ RECEIVED → GATED(G0–G4) ─từ chối→ REPLIED_FIXED
         → USER_MSG_SAVED (SessionStore.append)
         → (chỉ khi "đừng nhớ") FORGET_PREV: remove_turn(k−1) khỏi phiên → [memlock] huỷ snapshot + delete_by_source
              (ghi dnr: → xoá; ok → xoá dnr:, ACK · MemoryLockTimeout → giữ dnr:, RETRY) — trước khi gọi agent (PreviousTurnForgetter)
-        → LANG_RESOLVED (detect_language_request → set_reply_language; LanguageContext) → INJECTION_FLAGGED (cờ, không chặn)
+        → LANG_RESOLVED (LanguageContext từ phiên) → INJECTION_FLAGGED (cờ, không chặn)
         → AGENT_RUNNING (timeout LLM_TIMEOUT_SECONDS=30)
-             ├─ ok → GUARDED → (chưa welcomed: chèn MSG_WELCOME + mark_welcomed) → REPLIED → ASSISTANT_MSG_SAVED
+             ├─ ok → GUARDED → (chưa welcomed: chèn MSG_WELCOME + mark_welcomed) → REPLIED → (model chọn ngôn ngữ) REPLY_LANGUAGE_SAVED → ASSISTANT_MSG_SAVED
              │        → (remember_ok) SNAPSHOT_SAVED → EXTRACTION_ENQUEUED
              └─ LLMUnavailable/timeout → REPLIED_ERROR (MSG_AI_BUSY + hậu tố ACK/RETRY nếu lượt này là "đừng nhớ"; tin người dùng vẫn trong phiên — AC-17)
 ```
@@ -614,8 +614,10 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | `language_code` thiếu hoặc ngoài vi/en/id | Thiếu → mã đã lưu → tiếng Việt; ngoài 3 ngôn ngữ → tiếng Việt |
 | Lỗi khi lưu `telegram_language_code` | Chỉ log, update vẫn được xử lý |
 | Khoá catalog thiếu bản dịch | Dùng bản `vi`, log `i18n.missing` (`key`, `lang`); test chặn trước khi merge |
-| Tin chỉ có yêu cầu đổi ngôn ngữ ("answer in English") | Lưu `reply_language`, vẫn gửi tới agent để xác nhận bằng ngôn ngữ mới |
-| Yêu cầu dịch/soạn văn bản ("viết email bằng tiếng Anh") | Không phải yêu cầu đổi ngôn ngữ phiên; `detect_language_request` trả None |
+| Tin chỉ có yêu cầu đổi ngôn ngữ ("answer in English") | Model gọi `set_reply_language` rồi xác nhận bằng ngôn ngữ mới; `reply_language` được lưu sau khi gửi. Lưu lỗi → chỉ log, câu trả lời không bị ảnh hưởng |
+| Model gọi `set_reply_language` với ngôn ngữ khác vi/en/id | Trả lỗi cho model, không lưu gì, model trả lời tiếp |
+| Nhiều lần gọi `set_reply_language` trong một lượt | Lần hợp lệ cuối cùng thắng |
+| Yêu cầu dịch/soạn văn bản ("viết email bằng tiếng Anh") | Không phải yêu cầu đổi ngôn ngữ phiên; quy tắc R2 dặn model không gọi `set_reply_language` |
 | Tin ngoài vi/en/id (vd tiếng Trung) | Agent cố trả lời; không cam kết chất lượng; mục nhớ vẫn sinh đủ 3 bản, `source_language` NULL |
 | Câu hợp lệ bị `looks_like_injection` nhận nhầm | Vẫn được trả lời bình thường; chỉ không ghi nhớ lượt đó (A10) |
 | Tin chuyển tiếp | Trả lời bình thường, không tạo snapshot (A10) |
@@ -710,7 +712,7 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | AC-16 | `RateLimiter` phút/ngày theo employee, `MSG_RATE_LIMITED` (A6b) | TASK-001-05, TASK-001-10, TASK-001-11, TASK-001-15 |
 | AC-17 | `LLMGateway` timeout → `LLMUnavailable`, append tin trước khi gọi LLM, `MSG_AI_BUSY` | TASK-001-03, TASK-001-04, TASK-001-11, TASK-001-15, TASK-001-25 |
 | AC-18 | structlog allowlist + stdlib qua `ProcessorFormatter`, tắt log httpx/litellm, Celery payload chỉ ID, webhook không log body | TASK-001-01, TASK-001-03, TASK-001-14, TASK-001-15, TASK-001-18, TASK-001-19 |
-| AC-19 | R2 + `<language_context>`; `detect_language_request` → `Session.reply_language` đến hết phiên; lịch sử giữ nguyên khi đổi ngôn ngữ | TASK-001-04, TASK-001-09, TASK-001-11, TASK-001-15, TASK-001-17, TASK-001-21 |
+| AC-19 | R2 + `<language_context>`; model gọi `set_reply_language` → `Session.reply_language` đến hết phiên; lịch sử giữ nguyên khi đổi ngôn ngữ | TASK-001-04, TASK-001-09, TASK-001-11, TASK-001-15, TASK-001-17, TASK-001-29 |
 | AC-20 | `resolve_display_language` ở gate, catalog vi/en/id, `telegram_language_code` cho tin gửi chủ động | TASK-001-02, TASK-001-06, TASK-001-10, TASK-001-11, TASK-001-12, TASK-001-13, TASK-001-15, TASK-001-16, TASK-001-21, TASK-001-22 |
 | AC-21 | `/lang` + `lang:set:*` → `employees.preferred_language` | TASK-001-02, TASK-001-06, TASK-001-15, TASK-001-21, TASK-001-22 |
 | AC-22 | `contains_sensitive`/`is_do_not_remember` vi/en/id + viết tắt; hậu kiểm ba bản ngôn ngữ; luồng "đừng nhớ" như AC-14 | TASK-001-07, TASK-001-08, TASK-001-11, TASK-001-17, TASK-001-18, TASK-001-20, TASK-001-24, TASK-001-27 |
@@ -766,6 +768,7 @@ Hành vi model được đo bằng `pytest -m llm_eval` với model thật khi c
 | TASK-001-26 | Xoá bộ nhớ chặn cả lượt đang xử lý (AC-13) | S | 08, 11, 12 |
 | TASK-001-27 | Quên lượt trước cả khi hết lượt ngày và sát /new (AC-14) | M | 11, 16, 24 |
 | TASK-001-28 | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | S | 08, 19 |
+| TASK-001-29 | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | M | 09, 11, 21, 25 |
 
 Đồ thị không có chu trình. TASK-001-20 và TASK-001-21 là nền cho mọi task dùng bộ lọc/catalog. TASK-001-24 tách khỏi TASK-001-11 (góp ý
 vòng 4) vì phần đa ngôn ngữ làm TASK-001-11 vượt ~400 dòng; TASK-001-25 (registry, graph, `AgentRunner`) tách khỏi TASK-001-09 (góp ý vòng 5) vì cùng lý do. TASK-001-19 chỉ thêm file trong `worker/`; không sửa `bot/container.py`,
@@ -779,7 +782,7 @@ vòng 4) vì phần đa ngôn ngữ làm TASK-001-11 vượt ~400 dòng; TASK-00
 - ADR-005 — Điều phối agent: LangGraph StateGraph không dùng checkpointer, tool registry lọc theo quyền
 - ADR-006 — Danh tính và phân quyền: Telegram user ID, admin duyệt tay, vai trò cố định, cache Principal 60 giây
 - ADR-007 — Văn bản cố định đa ngôn ngữ: catalog dict Python trong code, không dùng gettext/Fluent
-- ADR-008 — Chọn ngôn ngữ trả lời: model theo quy tắc prompt; yêu cầu đổi ngôn ngữ phát hiện tất định, lưu theo phiên; không thêm thư viện
+- ADR-008 — Chọn ngôn ngữ trả lời: model theo quy tắc prompt, tự nhận ra yêu cầu đổi ngôn ngữ (công cụ), lưu theo phiên; không thêm thư viện
 - ADR-009 — Mục nhớ đa ngôn ngữ: extractor sinh sẵn bản vi/en/id, lưu jsonb, không dịch lúc hiển thị
 - ADR-010 — Chống prompt injection đa ngôn ngữ: chuẩn hoá + bộ phát hiện tất định làm tín hiệu phụ, quyền vẫn chỉ từ DB
 

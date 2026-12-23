@@ -12,15 +12,16 @@ from lavian.i18n.translate import t
 from lavian.i18n.types import LANG_LABELS, Lang
 from lavian.identity.types import Role
 from lavian.llm.gateway import LLMUnavailable
+from tests.agent.factories import chooses
 
 pytestmark = pytest.mark.db
 
 TELEGRAM_CODES = {Lang.VI: "vi", Lang.EN: "en-US", Lang.ID: "id"}
 
 
-def languages_in_prompt(harness):
+def languages_in_prompt(harness, call=-1):
     """Return the display language and the requested one, as the model is told."""
-    lines = harness.system_prompt().splitlines()
+    lines = harness.system_prompt(call).splitlines()
     return tuple(
         next(line.removeprefix(name) for line in lines if line.startswith(name))
         for name in ("display_language: ", "session_language: ")
@@ -43,8 +44,7 @@ async def test_ac19_language_changes_within_a_conversation(harness, active_emplo
     employee = await active_employee(language_code="id")
     first = f"{marker} Bunga majemuk itu apa?"
     second = f"{marker} Give me an example with 100 million"
-    # Before the request, because nothing may follow the name of the language.
-    request = f"{marker}. jawab pakai bahasa Inggris aja"
+    request = f"{marker} jawab pakai bahasa Inggris aja"
     answers = [f"{marker} Bunga atas bunga.", f"{marker} For example"]
     for answer in answers:
         harness.llm.add(answer)
@@ -56,11 +56,20 @@ async def test_ac19_language_changes_within_a_conversation(harness, active_emplo
     history = [("user", first), ("assistant", answers[0]), ("user", second)]
     assert harness.conversation() == history
 
-    await harness.say(employee, request)
+    # The model recognises the request. Its next call, which answers, knows the new language.
+    history += [("assistant", answers[1]), ("user", request)]
+    harness.llm.add(chooses("en"))
+    harness.llm.add(f"{marker} Sure")
+    assert await harness.say(employee, request) == [f"{marker} Sure"]
+    assert languages_in_prompt(harness, -2) == ("id", "none")
+    assert harness.conversation(-2) == history
     assert languages_in_prompt(harness) == ("id", "en")
-    assert harness.conversation() == [*history, ("assistant", answers[1]), ("user", request)]
-    await harness.say(employee, f"{marker} Terima kasih")
+    assert harness.conversation()[: len(history)] == history
+
+    thanks = f"{marker} Terima kasih"
+    await harness.say(employee, thanks)
     assert languages_in_prompt(harness) == ("id", "en")
+    assert harness.conversation() == [*history, ("assistant", f"{marker} Sure"), ("user", thanks)]
 
     # Fixed messages keep the display language.
     assert await harness.say(employee, "/new") == [t("new.done", Lang.ID)]

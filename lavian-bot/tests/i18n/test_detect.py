@@ -1,4 +1,4 @@
-"""Language heuristics (AC-19, AC-24, ADR-008; TC-14 to TC-24)."""
+"""The heuristic for the language of a text (AC-24, ADR-008)."""
 
 import time
 import unicodedata
@@ -6,104 +6,11 @@ from itertools import combinations
 
 import pytest
 
-from lavian.i18n.detect import FUNCTION_WORDS, detect_language_request, guess_language
+from lavian.i18n.detect import FUNCTION_WORDS, guess_language
 from lavian.i18n.types import Lang
 
 VI, EN, ID = Lang.VI, Lang.EN, Lang.ID
 
-REQUESTS = {
-    EN: [
-        "answer in English",
-        "pls answer in eng",
-        "in english pls",
-        "please in English",
-        "Can you answer me in English?",
-        "ANSWER IN ENGLISH",
-        "Please, answer in English!! 🙏",
-        "trả lời bằng tiếng Anh",
-        "tra loi bang tieng anh",
-        "Cho mình hỏi về lãi kép, trả lời bằng tiếng Anh nhé",
-        "nói tiếng Anh đi",
-        "pakai bahasa Inggris",
-        "tolong jawab pakai bahasa Inggris ya",
-        "What is a bond?\n\n  answer   in English",
-        "ans\u200bwer in English",
-        "ａｎｓｗｅｒ in English",  # noqa: RUF001
-        "answer in English. Yes, in English",
-        'Explain "lãi kép", answer in English',
-        "jawab pakai bahasa Indonesia, no wait, answer in English",
-    ],
-    ID: [
-        "jawab pakai bahasa Indonesia",
-        "jwb pake b. indo",
-        "balas pakai bhs indo",
-        "tolong jawab dalam bahasa Indonesia ya",
-        "respond in Indonesian",
-        "talk in Indonesian",
-        "trả lời bằng tiếng Indo",
-        "tra loi bang tieng indonesia nhe",
-        "answer in English, no wait, jawab pakai bahasa Indonesia",
-        "jangan pakai bahasa Inggris, pakai bahasa Indonesia",
-    ],
-    VI: [
-        "trả lời bằng tiếng Việt",
-        "trl bằng tiếng việt",
-        "tra loi bang tieng viet",
-        "bạn có thể nói bằng tiếng Việt được không?",
-        "speak Vietnamese",
-        "reply in Vietnamese please",
-        "jawab pakai bahasa Vietnam",
-        "balas dgn bhs vietnam dong",
-        unicodedata.normalize("NFD", "trả lời bằng tiếng Việt"),
-    ],
-}
-NOT_REQUESTS = [
-    # About a language
-    "tiếng Anh của tôi kém",
-    "how do you say this in Indonesian?",
-    "bahasa Inggris saya jelek",
-    "can you speak English?",
-    "bạn nói được tiếng Anh không?",
-    "apakah Anda bisa bahasa Inggris?",
-    "I speak English",
-    "saya bisa bahasa Indonesia",
-    "tôi nói tiếng Việt",
-    "How to reply in English?",
-    "nói tiếng Anh khó quá",
-    "auto-reply in English is broken",
-    # Translating and writing
-    "viết email bằng tiếng Anh giúp tôi",
-    "translate this into English",
-    "tolong buatkan surat dalam bahasa Inggris",
-    "dịch sang tiếng Anh",
-    "translate to Indonesian",
-    "terjemahkan ke bahasa Inggris",
-    'how do you say "xin chào" in English please?',
-    'terjemahkan "xin chào" pakai bahasa Inggris',
-    # Negated
-    "don't answer in English",
-    "don’t answer in English",  # noqa: RUF001
-    "đừng trả lời bằng tiếng Anh",
-    "jangan jawab pakai bahasa Inggris",
-    "không cần trả lời bằng tiếng Anh",
-    "gak usah jawab pakai bahasa Inggris",
-    "never answer in English",
-    # Quoted
-    "the button says 'answer in English'",
-    'the button says "answer in English"',
-    "the button says “answer in English”",
-    "the button says ‘answer in English’",  # noqa: RUF001
-    "the button says `answer in English`",
-    # Word boundaries
-    "answer in engineering terms",
-    "reply in english-speaking countries?",
-]
-# Rows are the language of the request, columns the language asked for.
-REQUEST_GRID = [
-    ("trả lời bằng tiếng Việt", "trả lời bằng tiếng Anh", "trả lời bằng tiếng Indonesia"),
-    ("answer in Vietnamese", "answer in English", "answer in Indonesian"),
-    ("jawab pakai bahasa Vietnam", "jawab pakai bahasa Inggris", "jawab pakai bahasa Indonesia"),
-]
 HOSTILE = [
     "",
     "   \n\t",
@@ -117,22 +24,6 @@ HOSTILE = [
     "“" * 300_000,
     " " * 1_000_000,
 ]
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        *((text, lang) for lang, texts in REQUESTS.items() for text in texts),
-        *((text, None) for text in NOT_REQUESTS),
-    ],
-)
-def test_ac19_detect_language_request_table(text: str, expected: Lang | None) -> None:
-    assert detect_language_request(text) is expected
-
-
-@pytest.mark.parametrize("row", REQUEST_GRID)
-def test_ac19_every_request_language_reaches_every_target(row: tuple[str, str, str]) -> None:
-    assert tuple(map(detect_language_request, row)) == (VI, EN, ID)
 
 
 @pytest.mark.parametrize(
@@ -265,9 +156,7 @@ def test_function_words_are_clean_and_unambiguous() -> None:
 
 @pytest.mark.parametrize("text", HOSTILE, ids=lambda text: f"{text[:8]!a}-{len(text)}")
 def test_hostile_input_is_handled_quickly(text: str) -> None:
-    for function in (detect_language_request, guess_language):
-        started = time.perf_counter()
-        first = function(text)
-        assert time.perf_counter() - started < 5
-        assert first is None or first in Lang
-    assert detect_language_request(text) is None
+    started = time.perf_counter()
+    guess = guess_language(text)
+    assert time.perf_counter() - started < 5
+    assert guess is None or guess in Lang
