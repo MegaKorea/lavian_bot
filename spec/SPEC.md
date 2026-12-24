@@ -9,7 +9,7 @@ _Generated 2026-12-23 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 25/29 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 26/30 |
 
 ### Designs
 | ID | REQ | Status |
@@ -48,6 +48,7 @@ _Generated 2026-12-23 — do not edit between the markers._
 | [TASK-001-27](tasks/TASK-001-27.md) | Quên lượt trước cả khi hết lượt ngày và sát /new (AC-14) | lavian-bot | M | TASK-001-11, TASK-001-16, TASK-001-24 | `done` |
 | [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `done` |
 | [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
+| [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
 
 ### Test plans
 | ID | Task | Status |

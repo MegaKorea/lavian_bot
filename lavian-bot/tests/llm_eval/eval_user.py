@@ -32,6 +32,7 @@ from lavian.memory.long_term.types import (
     SourceRef,
 )
 from tests.bot.fakes import TelegramHarness, make_user
+from tests.llm_eval.review_file import Exchange
 from tests.llm_eval.runner import CaseResult, check, run_case
 
 # Far above real employee and Telegram IDs: the Redis keys of a run can only be its own.
@@ -59,6 +60,27 @@ class ProposalCounter:
         )
         if purpose == "memory":
             self.proposed += _count_writes(result.text)
+        return result
+
+
+class ReplyRecorder(ProposalCounter):
+    """Also keeps the model's replies as they were before the output guard, for the reader."""
+
+    def __init__(self, gateway: LLMGateway) -> None:
+        super().__init__(gateway)
+        self.replies: list[str] = []
+
+    async def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        purpose: Purpose,
+        tools: list[ToolSchema] | None = None,
+        json_mode: bool = False,
+    ) -> LLMResult:
+        result = await super().complete(messages, purpose=purpose, tools=tools, json_mode=json_mode)
+        if purpose == "chat":
+            self.replies.append(result.text)
         return result
 
 
@@ -176,6 +198,25 @@ class EvalUser:
         keys = [key async for key in redis.scan_iter(match=f"*:{self.id}*", count=1000)]
         if keys:
             await redis.delete(*keys)
+
+
+async def record_exchange(
+    user: EvalUser,
+    recorder: ReplyRecorder,
+    exchanges: list[Exchange],
+    message: str,
+    send: Callable[[EvalUser, str], Awaitable[str]],
+) -> str:
+    """Send a message and add it to ``exchanges`` with the reply, even if a check refuses that."""
+    noted = Exchange(message)
+    exchanges.append(noted)
+    known = len(recorder.replies)
+    try:
+        noted.sent = await send(user, message)
+    finally:
+        if replies := recorder.replies[known:]:
+            noted.raw = replies[-1]
+    return noted.sent
 
 
 type OpenUser = Callable[[], AbstractAsyncContextManager[EvalUser]]

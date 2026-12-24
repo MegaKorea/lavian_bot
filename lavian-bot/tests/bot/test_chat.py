@@ -47,6 +47,11 @@ FORGET = "đừng nhớ điều này nhé"
 DB_ERROR = DatabaseError("SELECT", {}, Exception(MARK))
 
 
+def queue_with(enqueue):
+    """An extraction queue with the given `enqueue`."""
+    return SimpleNamespace(enqueue=enqueue, close=lambda: None)
+
+
 class HeldLLM(FakeLLMGateway):
     """Echoes a numbered answer; each event in `holds` delays one call until it is set."""
 
@@ -466,7 +471,7 @@ async def test_ac10_snapshot_and_enqueue_with_ids_only(chat):
     async def enqueue(*args):
         found.append((args, await chat.container.snapshots.get(*args)))
 
-    chat.container.extraction_queue = SimpleNamespace(enqueue=enqueue)
+    chat.container.extraction_queue = queue_with(enqueue)
     await chat.say(text)
     [(args, snapshot)] = found
     assert args == (7, (await chat.session()).session_id, 1)
@@ -1423,7 +1428,7 @@ async def test_ac13_message_without_a_deletion_check_is_never_remembered(
     "error", [BrokerError(MARK), ConnectionError(MARK), RuntimeError(MARK)], ids=repr
 )
 async def test_ac10_enqueue_failure_is_only_logged(chat, log_capture, error):
-    chat.container.extraction_queue = SimpleNamespace(enqueue=AsyncMock(side_effect=error))
+    chat.container.extraction_queue = queue_with(AsyncMock(side_effect=error))
     assert await chat.say("một") == ["answer 1"]
     (record,) = records(log_capture, "chat.enqueue_failed")
     assert record["error_type"] == type(error).__name__
@@ -1440,7 +1445,7 @@ async def test_ac10_slow_broker_delays_nobody(chat, monkeypatch, log_capture):
         entered.set()
         await asyncio.Event().wait()
 
-    chat.container.extraction_queue = SimpleNamespace(enqueue=stuck)
+    chat.container.extraction_queue = queue_with(stuck)
     first = chat.start("một")
     await entered.wait()
     assert chat.bot.texts == ["answer 1"]
@@ -1478,7 +1483,7 @@ async def test_cancellation_releases_everything(chat, monkeypatch, stage):
         elif stage == "snapshot":
             patch.setattr(services.snapshots, "put", stuck)
         else:
-            patch.setattr(services, "extraction_queue", SimpleNamespace(enqueue=stuck))
+            patch.setattr(services, "extraction_queue", queue_with(stuck))
         task = chat.start("một")
         if stage == "lock":
             await eventually(lambda: chat.redis.get("lockq:7"))

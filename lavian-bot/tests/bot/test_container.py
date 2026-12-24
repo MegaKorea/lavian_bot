@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -76,17 +76,23 @@ async def test_failed_bootstrap_stops_startup(settings, fake_redis, monkeypatch)
     await services.close()
 
 
-@pytest.mark.parametrize("error", [None, RuntimeError("broken")])
-async def test_shutdown_closes_redis_and_engine(settings, fake_redis, error):
+@pytest.mark.parametrize("failing", [None, "queue", "redis"])
+async def test_shutdown_closes_queue_redis_and_engine(settings, fake_redis, failing):
     services = build_container(settings, redis=fake_redis)
     app = build_application(services)
     services.redis, services.engine = AsyncMock(), AsyncMock()
-    services.redis.aclose.side_effect = error
+    services.extraction_queue = Mock()
+    error = RuntimeError("broken") if failing else None
+    if failing == "queue":
+        services.extraction_queue.close.side_effect = error
+    else:
+        services.redis.aclose.side_effect = error
     if error:
         with pytest.raises(RuntimeError):
             await app.post_shutdown(app)
     else:
         await app.post_shutdown(app)
+    services.extraction_queue.close.assert_called_once_with()
     services.redis.aclose.assert_awaited_once()
     services.engine.dispose.assert_awaited_once()
 

@@ -133,6 +133,12 @@ BAD_REDIS_URLS = [
     "redis://:brSECRET@[::1/1",
     "redis://:brSECRET@localhost:1/brSECRET",
     "redis://:brSECRET@localhost:1/1?brSECRET=1",
+    # Kombu takes what follows the ";" for another server.
+    "redis://:12;brSECRET@localhost:1/1",
+    "redis://:brSECRET;x@localhost:1/1",
+    "redis://localhost:1/1;redis://:brSECRET@localhost:2/1",
+    "rediss://:brSECRET@localhost:1/1?ssl_cert_reqs=bogus",
+    "rediss://:brSECRET@localhost:1/1?ssl_cert_reqs=brSECRET",
     "redsi://:brSECRET@localhost:1/1",
     "amqp://user:brSECRET@localhost:1//",
     "brSECRET",
@@ -154,7 +160,7 @@ def test_ac18_malformed_redis_url_is_not_quoted(url):
     [
         "redis://localhost:6379/1",
         "redis://localhost",
-        "redis://:p%2Fw%23@localhost:6379/1",
+        "redis://:p%2Fw%23%3B@localhost:6379/1",
         "redis://:100%zz@localhost:6379/1",  # not an escape, so clients take it literally
         "rediss://user:p@h:6379/1?ssl_cert_reqs=required",
     ],

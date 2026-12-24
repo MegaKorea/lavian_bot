@@ -87,6 +87,34 @@ async def test_malformed_cache_entry_is_a_miss(cached_reader, fake_redis, raw):
     cached_reader._read.assert_awaited_once_with(22)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("role", "root"), ("preferred_language", "fr"), ("telegram_user_id", 33)],
+)
+async def test_ac27_cache_entry_with_wrong_value_is_a_miss(cached_reader, fake_redis, field, value):
+    await cached_reader.get_principal(22)
+    valid = await fake_redis.get("idn:22")
+    await fake_redis.set("idn:22", json.dumps(json.loads(valid) | {field: value}), px=60_000)
+    cached_reader._read.reset_mock()
+
+    assert await cached_reader.get_principal(22) == CACHED_PROFILE
+    cached_reader._read.assert_awaited_once_with(22)
+    assert await fake_redis.get("idn:22") == valid
+
+
+@pytest.mark.parametrize("error", [TimeoutError("database"), OSError("database")])
+async def test_failure_of_cache_and_database_raises_the_database_error(
+    cached_reader, monkeypatch, log_capture, error
+):
+    monkeypatch.setattr(Pipeline, "watch", AsyncMock(side_effect=RedisError))
+    cached_reader._read.side_effect = error
+    with pytest.raises(type(error), match="database"):
+        await cached_reader.get_principal(22)
+    cached_reader._read.assert_awaited_once_with(22)
+    (record,) = [r for r in log_capture.records if r["event"] == "identity.cache_error"]
+    assert record["error_type"] == "RedisError"
+
+
 async def test_database_timeout_is_raised_once_and_not_logged_as_cache_error(
     cached_reader, fake_redis, log_capture
 ):
@@ -215,6 +243,19 @@ class TestIdentity:
         assert sum(created for _, created in pairs) == 1
         await identity.register_pending(22, "Other", "id")
         assert (await employee(identity)).telegram_display_name == "First"
+
+    @pytest.mark.parametrize("status", [Status.ACTIVE, Status.BLOCKED])
+    async def test_register_pending_changes_no_known_account(
+        self, identity, staff, admin, fake_redis, status
+    ):
+        before = await identity.block(admin, 22) if status == Status.BLOCKED else staff
+        await identity.get_principal(22)
+        assert await identity.register_pending(22, "Other", "id") == (before, False)
+        assert before.status == status
+        assert await identity.get_principal(22, fresh=True) == before
+        assert (await employee(identity)).telegram_display_name is None
+        # Nothing has changed, so the cached profile stays.
+        assert await fake_redis.exists("idn:22")
 
     async def test_register_pending_truncates_display_name(self, identity):
         await identity.register_pending(22, "a" * 140, None)
@@ -382,17 +423,27 @@ class TestIdentity:
             else:
                 await identity.set_role(survivor, lost.telegram_user_id, Role.ADMIN)
 
-    async def test_admin_logs_contain_only_allowed_fields(self, identity, admin, log_capture):
-        await identity.approve(admin, 22, "HiddenName", "HiddenDept", Role.EMPLOYEE)
+    async def test_admin_logs_name_both_people_and_the_change(self, identity, admin, log_capture):
+        target = await identity.approve(admin, 22, "HiddenName", "HiddenDept", Role.EMPLOYEE)
         await identity.set_department(admin, 22, "Hidden2")
+        await identity.set_full_name(admin, 22, "Hidden3")
         await identity.set_role(admin, 22, Role.DIRECTOR)
+        await identity.block(admin, 22)
+        await identity.unblock(admin, 22)
         events = [r for r in log_capture.records if r["event"].startswith("admin.")]
-        assert [r["event"] for r in events] == [
-            "admin.approve",
-            "admin.set_department",
-            "admin.set_role",
+        assert [(r["event"], r.get("role"), r.get("status")) for r in events] == [
+            ("admin.approve", "employee", "active"),
+            ("admin.set_department", None, None),
+            ("admin.set_full_name", None, None),
+            ("admin.set_role", "director", None),
+            ("admin.block", None, "blocked"),
+            ("admin.unblock", None, "active"),
         ]
-        assert all(set(r) <= ALLOWED_LOG_FIELDS and "dropped_fields" not in r for r in events)
+        assert admin.employee_id != target.employee_id
+        for record in events:
+            assert record["actor_employee_id"] == admin.employee_id
+            assert record["target_employee_id"] == target.employee_id
+            assert set(record) <= ALLOWED_LOG_FIELDS and "dropped_fields" not in record
         assert "Hidden" not in log_capture.text
 
     async def test_list_pending_returns_display_name_and_requested_at(self, identity, admin):

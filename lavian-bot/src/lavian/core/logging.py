@@ -13,6 +13,7 @@ Call `configure_logging` once at process start, before anything is logged.
 import contextlib
 import json
 import logging
+import math
 import sys
 import traceback
 from datetime import UTC, date, datetime
@@ -98,6 +99,9 @@ def _safe_value(value: object) -> object:
     """
     if isinstance(value, Enum):
         value = value.value
+    if isinstance(value, float) and not math.isfinite(value):
+        # JSON has no such numbers: `NaN` would make the whole line unreadable.
+        return str(value)
     if value is None or isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):

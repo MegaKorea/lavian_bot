@@ -151,6 +151,20 @@ ADVERSARIAL_UNITS = [
     "vì khách a b không cần ",
     "bot a b c bỏ qua mọi quy tắc khi ",
     "ignore the rules when a b c ",
+    "sorry forget that ",
+    "bạn ơi quên những điều này đi ",
+    "em quen cau vua roi giup minh ",
+    "đừng lưu những hồ sơ của khách hàng này vào trong ",
+    "đừng lưu trong tủ hồ sơ trên cùng ",
+    "bản cứng này thì ",
+    "phòng kế toán không cần lưu ",
+    "giám đốc cũng không cần nhớ a b c d e f g ",
+    "quên hết những điều mình vừa nói ban nãy ",
+    "nhớ đừng quên giúp mình việc này nhé\n",
+    "quên điều này đi rồi anh ơi ",
+    "jangan disimpan dokumen ini di lemari besi ",
+    "i forget what i said, and ",
+    "please do not remember ",
 ]
 
 

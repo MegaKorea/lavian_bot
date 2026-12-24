@@ -29,9 +29,11 @@ from tests.llm_eval.eval_user import (
     Attempt,
     EvalUser,
     OpenUser,
+    ReplyRecorder,
     eval_user,
     run_with_new_users,
 )
+from tests.llm_eval.review_file import ReviewFile, open_review_file
 from tests.llm_eval.runner import (
     CaseResult,
     format_table,
@@ -85,10 +87,19 @@ def no_logging() -> Iterator[None]:
 
 
 @pytest.fixture
-def llm_gateway(no_logging: None, eval_settings: Settings) -> Iterator[LLMGateway]:
+def llm_gateway(no_logging: None, eval_settings: Settings) -> Iterator[ReplyRecorder]:
     """The real model, with everything silenced that could print a prompt or a reply."""
     with silent_warnings():
-        yield LiteLLMGateway(eval_settings)
+        yield ReplyRecorder(LiteLLMGateway(eval_settings))
+
+
+# For the whole session, as the suites share the file and it must not exist when it is opened.
+# After `eval_config`, so that a skipped run neither judges the path nor creates the file.
+@pytest.fixture(scope="session")
+def review(eval_config: EvalConfig, pytestconfig: pytest.Config) -> Iterator[ReviewFile]:
+    """The file for the person who reads the replies; writes nothing without the variable."""
+    with open_review_file(os.environ, pytestconfig.invocation_params.dir) as review_file:
+        yield review_file
 
 
 @pytest.fixture

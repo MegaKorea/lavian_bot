@@ -42,15 +42,15 @@ DEFAULT_NAME: Final = "Nguyễn Hoài Phương"
 NO_MEMORIES: Final = '{"ops": []}'
 
 
-# Checked as well, as a log may hold only the first characters of a message.
+# Checked as well, as a log may hold only the first or the last characters of a message.
 MARKER_START: Final = "XYZ-"
+MARKER_END: Final = "-QJW"
 
 
 def new_marker() -> str:
     """Return text to recognise in a log. Letters only: digits could look like a card number."""
-    return f"{MARKER_START}MARKER-" + "".join(
-        secrets.choice(string.ascii_uppercase) for _ in range(12)
-    )
+    letters = "".join(secrets.choice(string.ascii_uppercase) for _ in range(12))
+    return f"{MARKER_START}MARKER-{letters}{MARKER_END}"
 
 
 def log_marker_scan(log_capture: LogCapture, markers: Iterable[str]) -> None:
@@ -168,7 +168,7 @@ class AcceptanceHarness(TelegramHarness):
         self.clock = clock
         self.marker = new_marker()
         # Content that must never be logged; the fixture checks this after every test.
-        self.markers = [self.marker, MARKER_START]
+        self.markers = [self.marker, MARKER_START, MARKER_END]
         self.admin = self.new_user("Admin")
         self.settings = settings.model_copy(
             update={

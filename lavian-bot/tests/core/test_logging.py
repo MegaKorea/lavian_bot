@@ -145,6 +145,24 @@ def test_ac18_scalar_types_preserved(log_capture: LogCapture) -> None:
     assert record["status"] == at.isoformat()
 
 
+def test_ac18_non_finite_numbers_keep_the_line_valid_json(log_capture: LogCapture) -> None:
+    log.info(
+        "test.event",
+        latency_ms=float("nan"),
+        first_action_ms=float("inf"),
+        prompt_tokens=float("-inf"),
+        completion_tokens=1.5,
+    )
+
+    def refuse(constant: str) -> None:
+        raise ValueError(constant)
+
+    record = json.loads(log_capture.lines[0], parse_constant=refuse)
+    assert (record["latency_ms"], record["first_action_ms"]) == ("nan", "inf")
+    assert (record["prompt_tokens"], record["completion_tokens"]) == ("-inf", 1.5)
+    assert "dropped_fields" not in record
+
+
 def test_ac18_unsafe_values_of_allowed_fields_dropped(log_capture: LogCapture, marker: str) -> None:
     log.info(
         "test.event",

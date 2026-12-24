@@ -44,6 +44,15 @@ def database_error(sqlstate=None, *, invalidated=False, message="") -> DBAPIErro
     )
 
 
+async def eventually(condition) -> None:
+    """Wait until the condition holds."""
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the condition was not met in time")
+
+
 class FakeSessions:
     """Session factory whose transactions undo what the fake repository stored."""
 

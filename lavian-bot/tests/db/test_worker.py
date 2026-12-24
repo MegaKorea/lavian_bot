@@ -198,17 +198,24 @@ def test_ac10_task_delivered_again_after_the_commit_stores_once(create_worker, m
     assert not worker.wait(worker.services.redis.keys())
 
 
-def test_purge_task_deletes_only_blocked_over_90_days(create_worker, frozen_clock):
+def test_purge_task_deletes_only_blocked_over_90_days(create_worker, frozen_clock, log_capture):
     worker = create_worker()
     now = frozen_clock.current
     blocked, active = EmployeeStatus.BLOCKED, EmployeeStatus.ACTIVE
-    accounts = [(blocked, 91), (blocked, 90), (blocked, 89), (active, 200), (active, None)]
+    accounts = [
+        *[(blocked, 91), (blocked, 200), (blocked, 90), (blocked, 89), (blocked, None)],
+        *[(active, 200), (active, None)],
+    ]
     owners = []
     for number, (status, days) in enumerate(accounts, start=1):
         blocked_at = now - timedelta(days=days) if days is not None else None
         owners.append(worker.add_employee(number, status, blocked_at))
         assert worker.extract(owners[-1], 1).state == "SUCCESS"
+    # Overdue as well, but nothing is remembered about this person.
+    worker.add_employee(len(accounts) + 1, blocked, now - timedelta(days=120))
     assert clock.now() == now
     for _ in range(2):
         assert tasks.purge_blocked_memories.apply().state == "SUCCESS"
-        assert [worker.count_items(owner) for owner in owners] == [0, 1, 1, 1, 1]
+        assert [worker.count_items(owner) for owner in owners] == [0, 0, 1, 1, 1, 1, 1]
+    purges = [r for r in log_capture.records if r["event"] == "memory.purge"]
+    assert [record["deleted"] for record in purges] == [2, 0]

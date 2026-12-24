@@ -241,9 +241,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.VI: "Xin chào! Tài khoản của anh/chị đang chờ quản trị viên xác "
         "nhận. Mã của anh/chị: {telegram_id}. Vui lòng gửi mã "
         "này cho quản trị viên.",
-        Lang.EN: "Your account is awaiting approval. Send your ID {telegram_id} "
-        "to an administrator.",
-        Lang.ID: "Akun Anda menunggu persetujuan. Kirim ID Anda {telegram_id} kepada admin.",
+        Lang.EN: "Hello! Your account is awaiting approval. Your ID: {telegram_id}. "
+        "Please send this ID to an administrator.",
+        Lang.ID: "Halo! Akun Anda sedang menunggu persetujuan admin. ID Anda: {telegram_id}. "
+        "Silakan kirim ID ini kepada admin.",
     },
     "ai_busy": {
         Lang.VI: "Xin lỗi, trợ lý đang bận, anh/chị thử lại sau ít phút.",
@@ -355,9 +356,9 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.ID: "Berikutnya ▶",
     },
     "memory.item_gone": {
-        Lang.VI: "Mục này không còn tồn tại.",
-        Lang.EN: "This item no longer exists.",
-        Lang.ID: "Item ini sudah tidak ada.",
+        Lang.VI: "Mục này không còn tồn tại. Đã bắt đầu cuộc trò chuyện mới.",
+        Lang.EN: "This item no longer exists. Started a new conversation.",
+        Lang.ID: "Item ini sudah tidak ada. Percakapan baru telah dimulai.",
     },
     "memory.deleted_session_reset": {
         Lang.VI: "Đã xoá mục này và bắt đầu cuộc trò chuyện mới.",
@@ -393,5 +394,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.VI: "Yêu cầu đã hết hạn, không xoá gì.",
         Lang.EN: "The request has expired. Nothing was deleted.",
         Lang.ID: "Permintaan sudah kedaluwarsa. Tidak ada yang dihapus.",
+    },
+    "forget.unfinished": {
+        Lang.VI: "Có thể việc xoá chưa hoàn tất. Anh/chị gửi /forget để xoá lại.",
+        Lang.EN: "The deletion may be incomplete. Please send /forget to delete again.",
+        Lang.ID: "Penghapusan mungkin belum selesai. Silakan kirim /forget untuk menghapus lagi.",
     },
 }

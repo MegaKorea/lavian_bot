@@ -110,12 +110,12 @@ Tất cả thuộc tier `lavian-bot` (stack python). Cấu trúc `lavian-bot/src
 | `identity/` — `Principal`, `Role`, `Permission`, `PermissionPolicy`, `IdentityService`, repository, cache Principal | lavian-bot | new |
 | `memory/short_term.py` — `SessionStore` (Redis; gồm `reply_language` của phiên) | lavian-bot | new |
 | `memory/long_term/` — `MemoryRepository` (luôn scope theo owner), `MemoryService`, `types.py` (`LocalizedText`, `MemoryItem`, `MemoryOp`), `sensitive.py` (bộ lọc vi/en/id), `forget.py` (`PreviousTurnForgetter` — xử lý "đừng nhớ", không phụ thuộc Telegram), `snapshots.py` (`ExtractionSnapshotStore` + `MemoryWriteLock` + `PendingForgetStore`), `extraction.py`, `enqueue.py` (`ExtractionQueue` protocol + `InMemoryExtractionQueue`; không import Celery) | lavian-bot | new |
-| `core/guards.py` — `RateLimiter`, `UpdateDeduper`, `UserLock` (≤ 1 tin chờ/người), `AnonThrottle`, `StartLimiter` (Redis) | lavian-bot | new |
+| `core/guards.py` — `RateLimiter`, `UpdateDeduper`, `UserLock` (≤ 1 tin chờ/người), `AnonThrottle`, `StartLimiter` (Redis); `ApologyLimiter` (đếm trong process, vì phải chạy cả khi Redis hỏng) | lavian-bot | new |
 | `llm/` — `LLMGateway` protocol, `LiteLLMGateway`, `FakeLLMGateway` (test), lỗi `LLMUnavailable` | lavian-bot | new |
 | `agent/` — `graph.py` (LangGraph StateGraph), `prompts.py` (system prompt tiếng Anh có mã quy tắc `[LV-R1]`…`[LV-R9]`, bảng viết tắt, canary), `context.py`, `tools/registry.py` (rỗng ở REQ-001), `tools/reply_language.py` (công cụ dựng sẵn `set_reply_language`), `guard.py` (output guard) | lavian-bot | new |
 | `bot/` — `app.py` (build PTB `Application`, tự nạp handler), `container.py` (service + `CommandRegistry` + hook `on_pending_registered`), `gates.py`, `commands.py` (`CommandRegistry`), `handlers/{basic,chat,memory,admin,language}.py` (mỗi file tự `register()`), `messages.py` (chỉ hằng khoá + `reply_fixed`; văn bản nằm ở `i18n/catalog.py`), `keyboards.py`, `sender.py` | lavian-bot | new |
 | `api/` — `main.py` FastAPI: `POST /telegram/webhook`, `GET /healthz`, `GET /readyz` | lavian-bot | new |
-| `worker/` — `celery_app.py` (1 event loop bền cho mỗi worker process), `tasks.py` (`extract_memory`, `purge_blocked_memories`), `queue.py` (`CeleryExtractionQueue`), beat schedule | lavian-bot | new |
+| `worker/` — `celery_app.py` (1 event loop bền cho mỗi worker process), `tasks.py` (`extract_memory`, `purge_blocked_memories`), `queue.py` (`CeleryExtractionQueue`, gửi task bằng thread pool riêng), beat schedule | lavian-bot | new |
 | `cli.py` — entrypoint `lavian api` / `lavian bot --polling` / `lavian worker`; **dispatch theo import path** (`ENTRYPOINTS` → `lavian.api.main:run`, `lavian.bot.runtime:run`, `lavian.worker.celery_app:run`), viết một lần ở TASK-001-01, các task sau chỉ thêm `run(argv)` trong module của mình | lavian-bot | new |
 | `docker-compose.yml` (postgres `pgvector/pgvector:pg16`, `redis:7` **không persistence**), `.env.example`, `README.md` (khung mục dựng sẵn ở TASK-001-01, mỗi task chỉ điền mục của mình) | lavian-bot | new |
 
@@ -211,7 +211,7 @@ memory_items
 ```
 - Không có bảng lưu tin nhắn/transcript. Nội dung chat chỉ tồn tại trong Redis: phiên ≤ 30 phút sau tin cuối, snapshot trích
   xuất ≤ 1 giờ (A8) và bị xoá ngay khi worker xử lý xong (ADR-003).
-- Các cột đa ngôn ngữ nằm ngay trong `0001` vì chưa có migration nào được viết; không có `0002`. Độ dài ≤ 300 và không rỗng của từng
+- Các cột đa ngôn ngữ nằm ngay trong `0001`. `0002` chỉ đổi tên một ràng buộc CHECK; migration mới nối tiếp từ `0002`. Độ dài ≤ 300 và không rỗng của từng
   bản được kiểm ở `apply_ops`, không ở DB.
 - Xoá mục nhớ là **xoá cứng**. Giới hạn `MEMORY_MAX_ITEMS` (mặc định 50) mục/người; khi đầy, extractor phải `update` hoặc bỏ qua.
 
@@ -391,6 +391,7 @@ class AgentRunner:
 class RateLimiter: async def hit(self, employee_id: int, kind: Literal["minute","day"]) -> RateDecision  # allowed | reset_at | should_notify
 class UserLock:    def acquire(self, employee_id: int, wait_seconds: float = 35) -> AsyncContextManager[None]  # raise UserBusy nếu đã có 1 tin chờ / quá hạn
 class StartLimiter: async def allow(self, telegram_user_id: int) -> bool   # rl:s:, ≤ START_RATE_LIMIT_PER_MINUTE
+class ApologyLimiter: def allow(self, telegram_user_id: int) -> bool       # trong process, ≤ RATE_LIMIT_PER_MINUTE
 
 # bot
 class CommandRegistry:
@@ -560,6 +561,7 @@ báo đã xoá:
 IDLE --/forget--> AWAIT_CONFIRM(nonce, TTL 120s)
 AWAIT_CONFIRM --"Có" (nonce khớp)--> [memlock] forgetrun: started → dấu memdel: → xoá snapshot + delete_all → reset phiên → forgetrun: done → "Đã xoá toàn bộ ghi nhớ." → IDLE
 AWAIT_CONFIRM --lỗi giữa chừng--> nút chỉ hiện MSG_AI_BUSY; "Có" làm tiếp khi câu hỏi còn mở, "Không" không huỷ được nữa
+IDLE (đã bắt đầu xoá nhưng lỗi, câu hỏi không còn mở) --bấm "Có"/"Không"--> nút chỉ hiện `forget.unfinished`, mời gửi lại /forget
 IDLE (đã xoá xong) --bấm lại "Có"/"Không"--> không gửi thêm tin, chỉ hiện "Đã xoá toàn bộ ghi nhớ." trên nút
 AWAIT_CONFIRM --"Có" (nonce khớp, MemoryLockTimeout)--> MSG_MEMORY_BUSY, không xoá gì → AWAIT_CONFIRM (nonce giữ nguyên)
 AWAIT_CONFIRM --"Không"--> "Đã huỷ, không xoá gì." → IDLE
@@ -584,8 +586,8 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 - `MSG_GUARD_REFUSAL` (`guard.refusal`): "Xin lỗi, mình không thể hỗ trợ yêu cầu này. Anh/chị cần mình giúp việc gì khác không?"
 - `/new`, `/help`: `new.done` "Đã bắt đầu cuộc trò chuyện mới." · `help.header` "Các lệnh có sẵn:" · `unknown_command` "Mình không nhận ra lệnh này. Các lệnh có sẵn:" · `cmd.<tên>.desc` cho mọi lệnh.
 - `/lang`: `lang.prompt` "Chọn ngôn ngữ hiển thị:" · `lang.set` "Đã chuyển sang tiếng Việt." (mỗi bản nêu chính ngôn ngữ của nó).
-- `/memory`: `memory.empty` "Mình chưa ghi nhớ gì về anh/chị." · `memory.header` "Những điều mình đang nhớ về anh/chị:" · `memory.btn_delete` "Xoá" · `memory.btn_delete_all` "Xoá tất cả" · `memory.btn_prev` "◀ Trước" · `memory.btn_next` "Sau ▶" · `memory.item_gone` "Mục này không còn tồn tại." · `memory.deleted_session_reset` "Đã xoá mục này và bắt đầu cuộc trò chuyện mới."
-- `/forget`: `forget.confirm` "Xoá toàn bộ ghi nhớ về anh/chị?" · `forget.btn_yes` "Có" · `forget.btn_no` "Không" · `forget.done` "Đã xoá toàn bộ ghi nhớ." · `forget.cancelled` "Đã huỷ, không xoá gì." · `forget.expired` "Yêu cầu đã hết hạn, không xoá gì."
+- `/memory`: `memory.empty` "Mình chưa ghi nhớ gì về anh/chị." · `memory.header` "Những điều mình đang nhớ về anh/chị:" · `memory.btn_delete` "Xoá" · `memory.btn_delete_all` "Xoá tất cả" · `memory.btn_prev` "◀ Trước" · `memory.btn_next` "Sau ▶" · `memory.item_gone` "Mục này không còn tồn tại. Đã bắt đầu cuộc trò chuyện mới." · `memory.deleted_session_reset` "Đã xoá mục này và bắt đầu cuộc trò chuyện mới."
+- `/forget`: `forget.confirm` "Xoá toàn bộ ghi nhớ về anh/chị?" · `forget.btn_yes` "Có" · `forget.btn_no` "Không" · `forget.done` "Đã xoá toàn bộ ghi nhớ." · `forget.cancelled` "Đã huỷ, không xoá gì." · `forget.expired` "Yêu cầu đã hết hạn, không xoá gì." · `forget.unfinished` "Có thể việc xoá chưa hoàn tất. Anh/chị gửi /forget để xoá lại."
 - `/setname`: `cmd.setname.desc` · `admin.setname.usage` "Cú pháp: /setname <tg_id>; <Họ tên> (tối đa 128 ký tự)" · `admin.setname.done` "Đã cập nhật họ tên của {telegram_id}: {full_name}"
 - `admin.*`: `admin.new_request` "Yêu cầu truy cập mới: {telegram_id} ({display_name}). Duyệt: /approve {telegram_id}; Họ tên; Bộ phận; employee" · hướng dẫn cú pháp và kết quả từng lệnh · `admin.error.permission_denied|not_found|last_admin` ("Phải còn ít nhất một quản trị viên.").
 
@@ -609,7 +611,7 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | "Đừng nhớ" khi đã hết hạn mức ngày | Vẫn quên lượt gần nhất, không gọi AI, không thêm tin vào phiên; trả lời thông báo hạn mức (theo A6b) + ACK/RETRY. Quên lỗi hạ tầng → RETRY, không dùng `MSG_AI_BUSY` (TASK-001-27) |
 | Worker mất kết nối PostgreSQL/Redis | Thử lại ≤ 2 lần, cách 30s. Lỗi Redis sau khi đã commit (xoá snapshot, nhả memlock) chỉ log để không trích xuất hai lần; task broker giao lại sau commit được nhận ra qua nguồn của mục nhớ (TASK-001-28) |
 | Trích xuất chạy quá 45s | `asyncio.wait_for` huỷ trên loop bền (nhả khoá, rollback), dọn task sót, retry; `soft_time_limit=60` chỉ là lưới an toàn |
-| Callback `mem:del` cho mục không thuộc người bấm / đã xoá | `MemoryService.delete` trả False → "Mục này không còn tồn tại." |
+| Callback `mem:del` cho mục không thuộc người bấm / đã xoá | `MemoryService.delete` trả False → vẫn reset phiên và báo `memory.item_gone` |
 | `/approve` sai cú pháp / vai trò không hợp lệ / ID không phải số | Trả hướng dẫn cú pháp; không đổi gì |
 | `language_code` thiếu hoặc ngoài vi/en/id | Thiếu → mã đã lưu → tiếng Việt; ngoài 3 ngôn ngữ → tiếng Việt |
 | Lỗi khi lưu `telegram_language_code` | Chỉ log, update vẫn được xử lý |
@@ -629,8 +631,10 @@ placeholder, test bắt buộc mọi khoá đủ ba ngôn ngữ. Khoá trong ngo
 | Worker trễ > 1h / snapshot đã bị xoá | Bỏ qua, log `memory.extract.expired` (A8) |
 | Worker hai task liên tiếp trong cùng process | Dùng chung event loop bền của process; có test riêng (TASK-001-19) |
 | Redis khởi động lại | Mất phiên đang mở, snapshot và task Celery đang chờ (không persistence) — chấp nhận: chỉ là dữ liệu ngắn hạn; job purge chạy lại ngày hôm sau |
-| Postgres/Redis không truy cập được | Handler bắt lỗi → `MSG_AI_BUSY`; `/readyz` 503 |
-| Ngoại lệ không lường trước trong handler | PTB error handler: log `event=handler.error`, `error_type`, `employee_id`; gửi `MSG_AI_BUSY` nếu còn chat_id |
+| Xoá toàn bộ (`fg:yes`) lỗi giữa chừng, câu hỏi đã hết hạn hoặc bị câu hỏi mới thay | Nút hiện `forget.unfinished`; không bao giờ nói "không xoá gì" (TASK-001-30) |
+| Broker treo khi gửi task trích xuất | Chat handler chờ tối đa 5s rồi log; thread gửi có thể chạy thêm vài giây và task vẫn có thể được gửi. Tối đa 4 lần gửi cùng lúc trong thread pool riêng, nên không làm nghẽn việc khác. Khi tắt bot, `Container.close()` bỏ các lần gửi chưa bắt đầu và đóng kết nối broker, không chờ broker (TASK-001-30) |
+| Postgres/Redis không truy cập được | Handler bắt lỗi → `MSG_AI_BUSY`, tối đa `RATE_LIMIT_PER_MINUTE` lần mỗi phút cho một Telegram ID; vượt thì im lặng nhưng vẫn log. Đếm trong process vì hạn mức trong Redis hỏng cùng lúc (TASK-001-30); `/readyz` 503 |
+| Ngoại lệ không lường trước trong handler | PTB error handler: log `event=handler.error`, `error_type`, `employee_id`; gửi `MSG_AI_BUSY` nếu còn chat_id và chưa vượt giới hạn ở dòng trên. Lời xin lỗi của chat handler (`chat.failed`) không bị giới hạn này |
 
 ## Security notes
 - **Secrets**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `LLM_API_KEY` (hoặc biến provider của LiteLLM), `DATABASE_URL`,
@@ -903,3 +907,4 @@ Tests: spec lint 1 error (expected TASK-001-01 one); `gate review DESIGN-001` PA
 - 2026-12-21 — người dùng chốt: op `delete` từ lượt cũ hơn nguồn hiện có cũng bị bỏ; lệnh xoá do người dùng gọi không bị giới hạn
 - 2026-12-22 — cập nhật cho khớp mã đã review (không đổi phạm vi hay AC): mốc `sessnew:` và tham số `message_id` của `SessionStore` (TASK-001-16, -12), `dnr:` ghi trước khi xoá (TASK-001-24), `API_HOST`/`API_PORT` (TASK-001-14), `lockq:` giữ token thay bộ đếm (TASK-001-05); dấu xoá `memdel:` và tiến độ `forgetrun:` đóng cửa sổ race của AC-13 (TASK-001-26)
 - 2026-12-23 — người dùng chốt: "đừng nhớ" vẫn quên khi hết hạn mức ngày và khi gửi sát `/new` (`lastturn:`, TASK-001-27); worker thử lại khi mất kết nối PostgreSQL/Redis (TASK-001-28)
+- 2026-12-23 — cập nhật theo TASK-001-30 (không đổi phạm vi hay AC): thread pool riêng và `close()` cho hàng đợi trích xuất; `ApologyLimiter` giới hạn lời xin lỗi khi hạ tầng hỏng; khoá mới `forget.unfinished`, `memory.item_gone` nói rõ phiên đã đổi, `not_approved` bản en/id có lời chào và lời mời như bản vi

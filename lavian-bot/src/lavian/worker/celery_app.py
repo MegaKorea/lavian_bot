@@ -58,8 +58,9 @@ def check_redis_url(name: str, secret: SecretStr) -> str:
     """
     value = secret.get_secret_value()
     valid = False
-    # TypeError: an unknown option in the query.
-    with suppress(ValueError, TypeError):
+    # Any error at all: the parsers raise various types, such as KeyError for an unknown value of
+    # `ssl_cert_reqs`, and every one of them may quote the URL.
+    with suppress(Exception):
         url = urlsplit(value)
         _ = url.port  # raises if it is not a port
         valid = (
@@ -69,6 +70,8 @@ def check_redis_url(name: str, secret: SecretStr) -> str:
             # An "@" here means that what precedes it was meant to be the password.
             and "@" not in url.query
             and "#" not in value
+            # Kombu separates alternative servers with it, even inside a password.
+            and ";" not in value
         )
         if valid:
             # Neither of them connects.
