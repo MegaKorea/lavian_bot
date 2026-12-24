@@ -5,7 +5,7 @@ from typing import Final
 from celery import Celery  # type: ignore[import-untyped]
 
 from lavian.core.config import Settings
-from lavian.worker.celery_app import check_redis_url
+from lavian.worker.celery_app import broker_key_options, check_redis_url
 
 BROKER_TIMEOUT_SECONDS: Final = 2
 # One immediate retry, for a pooled connection that the broker has closed in the meantime.
@@ -33,6 +33,7 @@ def create_publisher(settings: Settings) -> Celery:
         task_ignore_result=True,
         task_publish_retry_policy=PUBLISH_RETRY_POLICY,
         broker_transport_options={
+            **broker_key_options(settings),
             "socket_timeout": BROKER_TIMEOUT_SECONDS,
             "socket_connect_timeout": BROKER_TIMEOUT_SECONDS,
             # Otherwise the transport repeats failed connections on its own as well.

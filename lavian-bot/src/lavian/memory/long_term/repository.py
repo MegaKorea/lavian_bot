@@ -171,4 +171,9 @@ class MemoryRepository:
             .offset(offset)
             .limit(limit)
         )
-        return [_to_item(row) for row in rows], await self.count(owner_id)
+        items = [_to_item(row) for row in rows]
+        # A partial first page already contains the entire result. Avoid a second
+        # database round trip on the chat path, especially for new employees.
+        if offset == 0 and len(items) < limit:
+            return items, len(items)
+        return items, await self.count(owner_id)

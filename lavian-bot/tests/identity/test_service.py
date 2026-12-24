@@ -14,7 +14,7 @@ from lavian.core.logging import ALLOWED_LOG_FIELDS
 from lavian.db.models import Employee
 from lavian.i18n.types import Lang
 from lavian.identity.policy import PermissionPolicy
-from lavian.identity.service import IdentityService
+from lavian.identity.service import INVALIDATION_ATTEMPTS, IdentityService
 from lavian.identity.types import EmployeeStatus as Status
 from lavian.identity.types import (
     InvalidStatusTransition,
@@ -26,6 +26,24 @@ from lavian.identity.types import (
     Principal,
     Role,
 )
+
+
+async def test_cloud_invalidation_allows_one_slow_round_trip(fake_redis, monkeypatch):
+    original = Pipeline.execute
+    attempts = 0
+
+    async def delayed(pipe, *args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        await asyncio.sleep(0.28)
+        return await original(pipe, *args, **kwargs)
+
+    await fake_redis.set("idn:22", "stale")
+    monkeypatch.setattr(Pipeline, "execute", delayed)
+    await IdentityService(Mock(), fake_redis)._invalidate(22)
+    assert attempts == 1
+    assert not await fake_redis.exists("idn:22")
+    assert sum(delay + timeout for delay, timeout in INVALIDATION_ATTEMPTS) < 1
 
 
 @pytest.mark.parametrize("role", Role)

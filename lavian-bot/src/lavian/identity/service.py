@@ -40,6 +40,9 @@ _PROFILE_KEYS = {field.name for field in fields(Principal)}
 
 PENDING_LIST_LIMIT = 50
 CACHE_TTL_MS = 60_000
+# Leave room for a cloud round trip on the first attempt. Delays and deadlines
+# together must stay below the one-second invalidation budget (TASK-001-06).
+INVALIDATION_ATTEMPTS = ((0, 0.42), (0.05, 0.15), (0.2, 0.15))
 
 type Action = Literal["approve", "block", "unblock", "set_role", "set_department", "set_full_name"]
 
@@ -126,11 +129,11 @@ class IdentityService:
 
     async def _invalidate(self, uid: int) -> None:
         key = f"idn:{uid}"
-        for delay in (0, 0.05, 0.2):
+        for delay, timeout in INVALIDATION_ATTEMPTS:
             try:
                 if delay:
                     await asyncio.sleep(delay)
-                async with asyncio.timeout(0.24), self.redis.pipeline() as pipe:
+                async with asyncio.timeout(timeout), self.redis.pipeline() as pipe:
                     # DEL alone does not invalidate WATCH on a missing key.
                     pipe.set(key, "", px=1000)
                     pipe.delete(key)
