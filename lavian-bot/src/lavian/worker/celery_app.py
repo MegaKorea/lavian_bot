@@ -88,10 +88,18 @@ def check_redis_url(name: str, secret: SecretStr) -> str:
     return value
 
 
+def broker_key_options(settings: Settings) -> dict[str, str]:
+    """Separate Celery keys when both clients share one Redis Cloud endpoint."""
+    if settings.celery_broker_url == settings.redis_url:
+        return {"global_keyprefix": "lavian:celery:"}
+    return {}
+
+
 def _celery_config() -> dict[str, Any]:
     settings = get_settings()
     return {
         "broker_url": check_redis_url("CELERY_BROKER_URL", settings.celery_broker_url),
+        "broker_transport_options": broker_key_options(settings),
         "timezone": settings.timezone,
         "task_acks_late": True,
         "worker_prefetch_multiplier": 1,

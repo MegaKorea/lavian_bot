@@ -15,7 +15,25 @@ Copy-Item .env.example .env   # rồi thay các giá trị changeme
 Mọi cấu hình đọc từ biến môi trường hoặc `.env` trong thư mục đang đứng; biến môi trường được ưu tiên.
 Danh sách đầy đủ và giá trị mặc định nằm trong `.env.example`. Không commit `.env`.
 
-## Hạ tầng dev (Docker Compose)
+## Hạ tầng dev
+
+Trên Windows, có thể chạy bộ test nhanh trong môi trường Python đã cài đủ phụ thuộc mà không cần
+Docker, PostgreSQL hay Redis. Từ thư mục `lavian-bot/`, chạy
+`.\.venv\Scripts\python.exe -m pytest -q -m "not db and not llm_eval"`.
+
+Để chạy bot, dùng PostgreSQL 16 có pgvector và Redis 7 cài trực tiếp hoặc có sẵn trên máy chủ dev.
+Đặt `DATABASE_URL`, `REDIS_URL` và `CELERY_BROKER_URL` trong `.env` theo mẫu. Chạy `.\.venv\Scripts\python.exe -m alembic upgrade head` trên
+database dev trước khi khởi động bot. Dùng database riêng cho kiểm thử.
+
+### Redis Cloud trong môi trường dev
+
+Nếu bot và Celery dùng chung một database, đặt hai URL Redis giống hệt nhau, không thêm số database.
+Khi đó cả bên gửi và worker dùng tiền tố `lavian:celery:` cho khóa hàng đợi. Xử lý hết tác vụ cũ trước
+khi chuyển cấu hình và khởi động lại cả hai tiến trình. Tiền tố chỉ tránh trùng tên khóa, không phân quyền.
+Giữ Redis kiểm thử riêng, không đặt `TEST_REDIS_URL` trỏ vào máy chủ Redis Cloud của bot kèm hậu tố `/15`.
+Chỉ dùng dữ liệu giả khi thử qua kết nối không mã hóa. Dùng TLS cho dữ liệu nhân viên.
+
+### Docker Compose (tùy chọn)
 
 PostgreSQL 16 kèm pgvector (database `lavian` và `lavian_test`) và Redis 7, chỉ mở trên `127.0.0.1`.
 Mật khẩu lấy từ `POSTGRES_PASSWORD` trong `.env` và phải trùng với mật khẩu trong `DATABASE_URL`.
@@ -36,7 +54,7 @@ uv run ruff format --check .
 uv run mypy src
 ```
 
-Marker `db` cần PostgreSQL của Docker Compose, marker `llm_eval` gọi model thật và cần `LLM_API_KEY`.
+Marker `db` cần PostgreSQL thật, marker `llm_eval` gọi model thật và cần `LLM_API_KEY`.
 
 ## Chạy bot ở chế độ polling
 
@@ -130,7 +148,6 @@ Chạy cả bot với tin nhắn Telegram giả và model giả, theo từng AC 
 và không cần Celery worker.
 
 ```powershell
-docker compose up -d --wait
 $env:TEST_DATABASE_URL = "postgresql+asyncpg://lavian:<mật khẩu>@localhost:5432/lavian_test"
 $env:TEST_REDIS_URL = "redis://localhost:6379/15"   # tuỳ chọn
 uv run pytest -q tests/acceptance -rs
@@ -143,14 +160,15 @@ uv run pytest -q tests/acceptance -rs
 
 ## Chạy LLM eval
 
-Kiểm tra hành vi của model thật (ngôn ngữ trả lời, câu hỏi nối tiếp, bộ nhớ dài hạn). **Mỗi lần chạy tốn tiền**:
-khoảng 194–315 lời gọi model, chưa tính lần gateway thử lại khi nhà cung cấp lỗi. CI không chạy bộ này.
+Kiểm tra hành vi của model thật (ngôn ngữ trả lời, câu hỏi nối tiếp, bộ nhớ dài hạn, yêu cầu quên). **Mỗi lần chạy tốn
+tiền**: khoảng 282–495 lời gọi model, chưa tính lần gateway thử lại khi nhà cung cấp lỗi. CI không chạy bộ này.
 
-Cần `LLM_API_KEY`, `LLM_MODEL`, `LLM_MEMORY_MODEL` trong `.env` hoặc biến môi trường, cùng PostgreSQL và Redis của
-Docker Compose. Hai biến `TEST_*` chỉ đọc từ biến môi trường:
+Cần `LLM_API_KEY`, `LLM_MODEL`, `LLM_MEMORY_MODEL` trong `.env` hoặc biến môi trường, cùng PostgreSQL và Redis
+đang chạy. Nếu cả model chat và model trích xuất hỗ trợ `thinking.type=disabled`, có thể đặt
+`LLM_DISABLE_THINKING=true` để dành ngân sách token cho câu trả lời. Mặc định bot bỏ qua tham số này.
+Hai biến `TEST_*` chỉ đọc từ biến môi trường:
 
 ```powershell
-docker compose up -d --wait
 $env:TEST_DATABASE_URL = "postgresql+asyncpg://lavian:<mật khẩu>@localhost:5432/lavian_test"
 $env:TEST_REDIS_URL = "redis://localhost:6379/15"
 uv run pytest -m llm_eval tests/llm_eval/test_evals.py

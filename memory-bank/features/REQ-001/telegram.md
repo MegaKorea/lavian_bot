@@ -2,6 +2,12 @@
 
 [Đặc tả](../../../spec/tasks/TASK-001-10.md) · [Mã kiểm soát đầu vào](../../../lavian-bot/src/lavian/bot/gates.py) · [Lệnh quản trị](admin.md)
 
+## Menu lệnh trong chat riêng
+
+[Ngày 24/12/2026](../../journal/2026/12/24/08-live-eval.md), Codex đã đăng ký menu trên bot thử nghiệm từ danh sách lệnh trong ứng dụng. Gõ `/` để chọn /start, /help, /new, /lang, /memory hoặc /forget. Chat riêng của Admin đã cấu hình có thêm /pending, /approve, /block, /unblock, /setrole, /setdept, /setname và /whois. Telegram chọn mô tả theo ngôn ngữ giao diện, mặc định tiếng Việt.
+
+Menu lưu tại Telegram. Khi đổi bot, tài khoản quản trị hoặc danh sách lệnh cần đồng bộ lại menu. Quyền thực thi vẫn do bot kiểm tra. Tài khoản chưa duyệt chỉ dùng được /start.
+
 ## Trình tự xử lý
 
 | Bước | Hành vi |

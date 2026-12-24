@@ -11,8 +11,9 @@ from lavian.i18n.types import Lang
 from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.types import LocalizedText, MemoryCategory, MemoryOp, SourceRef
+from tests.agent.factories import forgets
 from tests.bot.fakes import USER
-from tests.bot.test_chat import DB_ERROR, OTHER, Chat
+from tests.bot.test_chat import DB_ERROR, HINT, OTHER, Chat
 
 pytestmark = pytest.mark.db
 
@@ -90,6 +91,20 @@ async def test_ac14_forget_through_the_handler(chat, memory):
     (reply,) = await chat.say(FORGET)
     assert reply.endswith(t("dont_remember_ack", Lang.VI))
     assert (await memory.list(7))[1] == 0
+
+
+async def test_ac14_model_request_through_the_handler(chat, memory):
+    for turn, word in enumerate(("một", "hai"), 1):
+        await chat.say(word)
+        await remember(memory, 7, word, (await chat.session()).session_id, turn)
+    chat.llm.add(forgets())
+    (reply,) = await chat.say(HINT)
+    assert reply.endswith(t("dont_remember_ack", Lang.VI))
+    items, _ = await memory.list(7)
+    assert [item.content.vi for item in items] == ["Câu một."]
+    # The answer was written without the deleted item, which the request still showed.
+    assert "Câu hai." in chat.prompt(-2)
+    assert "Câu một." in chat.prompt() and "Câu hai." not in chat.prompt()
 
 
 @pytest.mark.parametrize("over_quota", [False, True])
