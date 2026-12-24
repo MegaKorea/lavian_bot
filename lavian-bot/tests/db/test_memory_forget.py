@@ -1,4 +1,4 @@
-"""Forgetting the previous turn against PostgreSQL (AC-14)."""
+"""Forgetting what came right before the request, against PostgreSQL (AC-14)."""
 
 from uuid import UUID
 
@@ -84,16 +84,24 @@ async def test_ac14_forget_deletes_previous_turn_snapshot_and_items(
     await _apply(memory, owner, "một", 1)
     await _apply(memory, owner, "hai", 2)
     await snapshots.put(owner, SESSION, 2, "u", "a")
-    assert await forgetter.forget(owner, TurnRef(SESSION, 2)) == "ack"
+    assert await forgetter.forget(owner, [TurnRef(SESSION, 2)]) == "ack"
     assert await _contents(memory, owner) == [_text("một")]
     assert await snapshots.get(owner, SESSION, 2) is None
+
+
+async def test_ac14_forget_deletes_the_items_of_every_given_turn(forgetter, memory, owner):
+    for turn, word in enumerate(("một", "hai", "ba"), 1):
+        await _apply(memory, owner, word, turn)
+    turns = [TurnRef(SESSION, 2), TurnRef(SESSION, 3)]
+    assert await forgetter.forget(owner, turns) == "ack"
+    assert await _contents(memory, owner) == [_text("một")]
 
 
 async def test_ac14_forget_after_previous_turn_update_deletes_merged_item(forgetter, memory, owner):
     await _apply(memory, owner, "cũ", 1)
     [item] = await memory.relevant_for(owner, "", 1)
     await _apply(memory, owner, "gộp", 2, item.id)
-    assert await forgetter.forget(owner, TurnRef(SESSION, 2)) == "ack"
+    assert await forgetter.forget(owner, [TurnRef(SESSION, 2)]) == "ack"
     assert await _contents(memory, owner) == []
 
 
@@ -103,10 +111,10 @@ async def test_ac14_lock_timeout_then_resend_never_false_ack(
     await _apply(memory, owner, "một", 1)
     async with lock(owner):
         for turn in (1, 2):
-            assert await forgetter.forget(owner, TurnRef(SESSION, turn)) == "retry"
+            assert await forgetter.forget(owner, [TurnRef(SESSION, turn)]) == "retry"
             assert await _contents(memory, owner) == [_text("một")]
             assert (SESSION, 1) in await pending.members(owner)
-    assert await forgetter.forget(owner, TurnRef(SESSION, 3)) == "ack"
+    assert await forgetter.forget(owner, [TurnRef(SESSION, 3)]) == "ack"
     assert await _contents(memory, owner) == []
     assert await pending.members(owner) == []
 
@@ -116,7 +124,7 @@ async def test_ac14_only_the_named_session_is_affected(forgetter, memory, owner)
     other = UUID(int=2)
     await _apply(memory, owner, "cũ", 1)
     await _apply(memory, owner, "mới", 1, session=other)
-    assert await forgetter.forget(owner, TurnRef(SESSION, 1)) == "ack"
+    assert await forgetter.forget(owner, [TurnRef(SESSION, 1)]) == "ack"
     assert await _contents(memory, owner) == [_text("mới")]
-    assert await forgetter.forget(owner, None) == "ack"
+    assert await forgetter.forget(owner, []) == "ack"
     assert await _contents(memory, owner) == [_text("mới")]

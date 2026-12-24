@@ -12,6 +12,7 @@ from uuid import uuid4
 from redis.asyncio import Redis
 
 from lavian.agent.context import ChatContext, LanguageContext
+from lavian.agent.graph import ForgetRecent
 from lavian.agent.runner import AgentRunner
 from lavian.core import clock
 from lavian.core.config import Settings
@@ -24,6 +25,7 @@ from lavian.llm.gateway import LLMGateway
 from lavian.llm.types import ChatMessage, LLMResult, Purpose, ToolSchema
 from lavian.memory.long_term.enqueue import InMemoryExtractionQueue
 from lavian.memory.long_term.extraction import MemoryExtractor
+from lavian.memory.long_term.forget import turns_to_forget
 from lavian.memory.long_term.types import (
     LocalizedText,
     MemoryCategory,
@@ -31,6 +33,7 @@ from lavian.memory.long_term.types import (
     MemoryOp,
     SourceRef,
 )
+from lavian.memory.short_term import Session
 from tests.bot.fakes import TelegramHarness, make_user
 from tests.llm_eval.review_file import Exchange
 from tests.llm_eval.runner import CaseResult, check, run_case
@@ -138,6 +141,7 @@ class EvalUser:
             session,
             text,
             LanguageContext(display, session.reply_language),
+            self._forget_before(session),
             injection_suspected=looks_like_injection(text),
         )
         # The refusal is a fixed text in the right language, not an answer of the model.
@@ -146,6 +150,31 @@ class EvalUser:
             await sessions.set_reply_language(self.id, reply.requested_language)
         await sessions.append(self.id, "assistant", reply.text)
         return reply.text
+
+    def _forget_before(self, opened: Session) -> ForgetRecent:
+        """Return what the agent runs at a request to forget, as the chat handler passes it."""
+        left: Session | None = None
+
+        async def forget_recent() -> Session:
+            nonlocal left
+            if left is None:
+                turns = turns_to_forget(opened, opened.previous)
+                outcome = await self.container.previous_turn_forgetter.forget(self.id, turns)
+                check(outcome == "ack", "forgotten")
+                left = await self.container.sessions.load(self.id)
+            return left
+
+        return forget_recent
+
+    async def seed_turn(self, message: str, answer: str) -> None:
+        """Add a turn to the current session without asking the model."""
+        await self.container.sessions.append(self.id, "user", message)
+        await self.container.sessions.append(self.id, "assistant", answer)
+
+    async def said(self) -> list[str]:
+        """Return the messages of the user that the current session still holds."""
+        session = await self.container.sessions.load(self.id)
+        return [message.content for message in session.messages if message.role == "user"]
 
     async def reply_language(self) -> Lang | None:
         """Return the reply language kept for the current session."""
