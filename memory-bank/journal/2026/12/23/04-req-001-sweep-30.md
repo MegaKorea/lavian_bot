@@ -27,6 +27,8 @@ Mười nhóm điểm còn mở của REQ-001 đã xử lý:
 
 - Tại máy: pytest 5274 đạt, 253 bỏ qua (đa số vì không có PostgreSQL), 40 xfail. Ruff, mypy và spec lint đạt.
 - Review độc lập: vòng 1 CHANGES NEEDED (hai lỗi major ở bộ nhận diện "đừng nhớ"), vòng 2 APPROVED. Hai góp ý nhỏ của vòng 2 đã sửa.
+- CI tại `93c7119` ([run 51302987673](https://github.com/MegaKorea/lavian_bot/actions/runs/51302987673)): `verify` 5523 đạt, 4 bỏ qua; `compose` với PostgreSQL và Redis thật 198 đạt, không bỏ qua. `uv sync --locked` đạt.
+- Validator: đạt, chuyển `done`.
 - **Chưa chạy:** Telegram và model thật.
 
 ## Việc còn lại
