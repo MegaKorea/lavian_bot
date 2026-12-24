@@ -12,7 +12,7 @@
 - REQ-002 có 24 tiêu chí: nạp tài liệu, hỏi đáp có nguồn, phân quyền, an toàn, chất lượng đo được.
 - DESIGN-002 qua ba vòng review độc lập: vòng 1 CHANGES NEEDED (7 major), vòng 2 CHANGES NEEDED (1 major), vòng 3 APPROVED.
 - `uv` chỉ cần cho TASK-002-01 và 16. Các task nền khác làm được ngay.
-- Sau khi duyệt, thiết kế được khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`. Một điểm khác bản đã duyệt đang chờ người dùng trả lời, ghi ở [REQ-002](../../../../requirements/REQ-002.md).
+- Sau khi duyệt, thiết kế được khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`. Review vòng 4 cho phần này: 2 major, 5 minor, đã sửa hết. Đề xuất B14 khác bản đã duyệt nên đang chờ người dùng trả lời, ghi ở [REQ-002](../../../../requirements/REQ-002.md).
 
 | Thao tác | Đường dẫn từ gốc |
 |---|---|
