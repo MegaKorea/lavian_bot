@@ -6,13 +6,14 @@
 
 - 23/12/2026: đồng ý mọi đề xuất mặc định của REQ-002, sau đó duyệt DESIGN-002 theo mặc định.
 - 24/12/2026: TASK-001-31 và 17 task của REQ-002 được tự commit, mở PR và merge khi review và CI đạt. Vẫn phải hỏi khi cách sửa làm đổi hành vi của bot, khi cần cài phần mềm, hoặc khi tốn phí.
+- 24/12/2026: cho cài `uv`. Chọn "vẫn quên" cho yêu cầu "đừng nhớ" được nhận ra sau khi bot đã đọc tài liệu (B14).
 
 ## Kết quả
 
 - REQ-002 có 24 tiêu chí: nạp tài liệu, hỏi đáp có nguồn, phân quyền, an toàn, chất lượng đo được.
 - DESIGN-002 qua ba vòng review độc lập: vòng 1 CHANGES NEEDED (7 major), vòng 2 CHANGES NEEDED (1 major), vòng 3 APPROVED.
 - `uv` chỉ cần cho TASK-002-01 và 16. Các task nền khác làm được ngay.
-- Sau khi duyệt, thiết kế được khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`. Review vòng 4 cho phần này: 2 major, 5 minor, đã sửa hết. Đề xuất B14 khác bản đã duyệt nên đang chờ người dùng trả lời, ghi ở [REQ-002](../../../../requirements/REQ-002.md).
+- Sau khi duyệt, thiết kế được khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`. Review vòng 4 cho phần này: 2 major, 5 minor, đã sửa hết. Điểm khác bản đã duyệt (B14) đã được người dùng xác nhận.
 
 | Thao tác | Đường dẫn từ gốc |
 |---|---|

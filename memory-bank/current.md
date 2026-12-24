@@ -14,7 +14,7 @@
 **Điểm tiếp tục đề xuất** — Ngày 23/12/2026 người dùng chốt để Docker lại sau, nên bốn task trên tạm dừng, đừng nhắc cài Docker lại khi chưa được hỏi. Từ ngày 24/12/2026, TASK-001-31 và các task của REQ-002 được tự commit, mở PR và merge khi review và CI đạt. Thứ tự đã chốt:
 
 1. TASK-001-31: model cùng nhận ra yêu cầu "đừng nhớ" qua một công cụ dựng sẵn, giữ mẫu hiện có làm lớp bảo vệ.
-2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): REQ `confirmed`, DESIGN-002 `approved`, 17 task, chưa có mã. Bắt đầu với TASK-002-02 và 04. TASK-002-09 làm sau TASK-001-31 và cần người dùng trả lời một câu hỏi trước. Cài `uv` phải hỏi người dùng.
+2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): REQ `confirmed`, DESIGN-002 `approved`, 17 task, chưa có mã. Bắt đầu với TASK-002-02 và 04. TASK-002-09 làm sau TASK-001-31. `uv` 0.14.0 đã cài trên máy dev.
 3. Khi có Docker: chạy polling và eval, xong thì validate REQ-001. DevOps sau cùng.
 
 **Chờ người dùng quyết** — ADR-001 tới ADR-014 vẫn ở trạng thái `proposed`.

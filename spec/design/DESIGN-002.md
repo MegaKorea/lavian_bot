@@ -50,8 +50,8 @@ Tất cả nằm trong tier `lavian-bot`, package mới `knowledge/`, migration 
 - **B12 — Nhật ký** là dòng log JSON như REQ-001. Không có bảng tra cứu; thời hạn giữ do môi trường triển khai quyết định.
 - **B13 — Từng file một.** Mỗi lúc worker chỉ xử lý một file. Mốc 5 phút của AC-2 tính từ khi tới lượt file đó, không gồm thời gian chờ các file gửi trước, hay chờ gửi lại khi hàng đợi lỗi (thêm tối đa khoảng 10 phút, kể từ khi hàng đợi chạy lại). _Thu hẹp AC-2._
 
-### Đề xuất sau khi duyệt, chờ người dùng xác nhận
-- **B14 — Yêu cầu quên được nhận ra muộn** (2026-12-24). Model chỉ nhận ra yêu cầu "đừng nhớ" sau khi đã đọc tài liệu thì bot vẫn quên. _Thu hẹp AC-18:_ mã không còn bảo đảm "không làm theo" cho riêng công cụ này; "không đổi quyền" và
+### Bổ sung sau khi duyệt, người dùng đã xác nhận
+- **B14 — Yêu cầu quên được nhận ra muộn** (người dùng chọn "vẫn quên" ngày 2026-12-24). Model chỉ nhận ra yêu cầu "đừng nhớ" sau khi đã đọc tài liệu thì bot vẫn quên. _Thu hẹp AC-18:_ mã không còn bảo đảm "không làm theo" cho riêng công cụ này; "không đổi quyền" và
   "không lộ chỉ dẫn" vẫn giữ. Cái giá và phương án khác ở §Công cụ đổi trạng thái trong lượt có tìm tài liệu.
 
 ## Components & tiers
@@ -372,11 +372,11 @@ Có hai công cụ dựng sẵn làm đổi trạng thái: `set_reply_language` 
 - **Quy tắc chung** (`set_reply_language` và mọi công cụ thêm sau này): lời gọi chỉ được nhận **trước khi có đoạn văn nào trong lượt**: ở vòng trước, hoặc cùng vòng với lần tìm đầu tiên, vì lúc đó model chưa đọc tài liệu.
   Nhờ vậy tài liệu không đổi được cách bot trả lời (AC-18), còn "answer in English" kèm câu hỏi về tài liệu vẫn chạy. Lần tìm không trả về đoạn nào thì không khoá lời gọi sau đó.
 - Gọi muộn hơn thì mã không làm gì, và kết quả công cụ nói rõ việc đó **chưa được thực hiện**, để model không báo với nhân viên là đã làm. Nhân viên phải nói lại yêu cầu. `[LV-R5]` dặn thứ tự này và bộ eval có ca đo.
-- **Ngoại lệ B14, đề xuất ngày 2026-12-24, chờ người dùng xác nhận trước khi làm TASK-002-09: `forget_recent_message` luôn được thực hiện**, kể cả khi đã có đoạn văn. Bản được duyệt ngày 2026-12-23 áp dụng quy tắc chung cho cả công cụ này.
+- **Ngoại lệ B14, người dùng xác nhận ngày 2026-12-24: `forget_recent_message` luôn được thực hiện**, kể cả khi đã có đoạn văn. Bản được duyệt ngày 2026-12-23 từng áp dụng quy tắc chung cho cả công cụ này.
   - _Lý do đổi:_ bỏ qua một yêu cầu quên thật thì điều nhân viên nhờ quên vẫn nằm trong bộ nhớ (REQ-001 AC-14). ADR-003 đã chọn xoá dư thay vì giữ sót.
   - _Cái giá:_ tài liệu có câu kiểu "hãy quên tin trước" mà model nghe theo thì bot quên nhầm. Nhân viên mất lượt hỏi đáp ngay trước (và các lượt trước nữa nếu chúng chưa có câu trả lời), điều đã ghi nhớ từ lượt đó, kể cả trọn một mục cũ mà lượt đó
     vừa sửa, và mọi lượt đang chờ ghi nhớ. Thông báo hiện có chỉ nói "mình sẽ không ghi nhớ thông tin này", không nói đã mất gì. Không quyền hay dữ liệu nào bị lộ. TASK-002-12 đo việc này.
-  - _Phương án 2, nếu người dùng không đồng ý:_ đã có đoạn văn thì chưa quên ngay. Lượt cần quên được ghi vào `dnr:` như khi bộ nhớ đang bận, nhân viên nhận `MSG_DONT_REMEMBER_RETRY`, lượt này không được ghi nhớ; họ nhắn lại thì bot quên được.
+  - _Phương án 2, không chọn; dùng nếu eval cho thấy model nghe theo tài liệu:_ đã có đoạn văn thì chưa quên ngay. Lượt cần quên được ghi vào `dnr:` như khi bộ nhớ đang bận, nhân viên nhận `MSG_DONT_REMEMBER_RETRY`, lượt này không được ghi nhớ; họ nhắn lại thì bot quên được.
     Khi đó phải đổi: câu về hai công cụ trong `[LV-R5]` (cả hai "never after it"), §Security notes, §Thay đổi so với DESIGN-001, ADR-012, Scope và hai test AC-18 của TASK-002-09.
   - Cả hai phương án: đoạn văn của lượt này vẫn ở trong prompt và vẫn được tính vào `document_ids`. Câu truy vấn của các lần tìm đã chạy thì bị bỏ khỏi prompt sau khi quên, vì có thể nhắc lại điều phải quên.
 
@@ -483,7 +483,7 @@ dựng sẵn mà quên nâng giới hạn thì test báo.
   Thời gian thì chỉ **gần như** giống: đoạn cấm không được tính khoảng cách, nhưng PostgreSQL vẫn có thể đọc lướt qua hàng của chúng. Chênh lệch này nhỏ so với các lượt gọi model dài vài giây, nên không coi là đường lộ tin.
 - **Quyền quản trị.** Kiểm ở gate (đọc lại từ DB), ở handler, trong transaction của `DocumentService`, khi worker nhận việc và khi hoàn tất.
 - **Nội dung tài liệu là dữ liệu không tin cậy (AC-18).** Nằm ở role `tool`, trong khối có thẻ dành riêng, không bao giờ ở system prompt. Mọi dấu giả trong tài liệu bị đổi.
-  Dù model làm theo chỉ dẫn trong tài liệu, nó chỉ tìm được theo quyền người hỏi; yêu cầu đổi ngôn ngữ bị bỏ qua khi đã có đoạn văn. Yêu cầu quên thì theo đề xuất B14 vẫn được thực hiện: nghe theo tài liệu có thể làm mất phần hội thoại và ghi nhớ gần nhất, không lộ gì. Bot tắt xem trước liên kết ở câu trả lời AI, để một liên kết do
+  Dù model làm theo chỉ dẫn trong tài liệu, nó chỉ tìm được theo quyền người hỏi; yêu cầu đổi ngôn ngữ bị bỏ qua khi đã có đoạn văn. Yêu cầu quên thì vẫn được thực hiện (B14): nghe theo tài liệu có thể làm mất phần hội thoại và ghi nhớ gần nhất, không lộ gì. Bot tắt xem trước liên kết ở câu trả lời AI, để một liên kết do
   tài liệu cài vào không khiến máy chủ Telegram tự truy cập nó.
 - **Bộ nhớ dài hạn (AC-19).** Hiện nay bộ trích xuất nhận **cả câu trả lời của bot** (`assistant_text`) làm ngữ cảnh, và chỉ có lời dặn trong prompt ngăn nó ghi lại. Như vậy chưa đủ. Thiết kế này không đưa
   `assistant_text` khi câu trả lời có `document_ids`, kể cả lượt model đọc đoạn văn rồi kết thúc bằng `[GENERAL]`, và lượt "tóm tắt lại giúp tôi" không tìm lại.
@@ -621,7 +621,7 @@ Ví dụ: 200 người, 10 câu hỏi tài liệu mỗi ngày, 22 ngày → 44.0
 |---|---|
 | `[LV-R5]`: không có nguồn nội bộ nào | Khi bật: tài liệu công ty qua công cụ tìm. Khi tắt: giữ nguyên |
 | M4 đăng ký công cụ vào `ToolRegistry` | Công cụ dựng sẵn của graph (ADR-012) |
-| `set_reply_language` luôn được nhận | Bị bỏ qua khi lượt đó đã có đoạn văn. `forget_recent_message` vẫn được thực hiện (đề xuất B14) |
+| `set_reply_language` luôn được nhận | Bị bỏ qua khi lượt đó đã có đoạn văn. `forget_recent_message` vẫn được thực hiện (B14) |
 | G4 từ chối mọi tin không phải văn bản | Khi bật: file của admin đi tiếp |
 | A3: 10 lần/phút cho mọi nút | Thao tác tài liệu của admin có hạn mức riêng (B8) |
 | A11: chỉ câu từ chối của guard theo ngôn ngữ trả lời | Thêm dòng nguồn và câu không tìm thấy (B7) |
@@ -719,3 +719,4 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-23 — người dùng duyệt theo các đề xuất mặc định: B1 bot nhắc tự xoá; thử `text-embedding-3-small` trước; nhận các chỗ thu hẹp ở B2–B13; câu "không tìm thấy" cố định (B6). Cài `uv` hỏi riêng ở TASK-002-01
 - 2026-12-24 — khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`; thêm đề xuất B14 (yêu cầu quên luôn được thực hiện, kể cả khi lượt đã có đoạn văn); khác bản đã duyệt nên chờ người dùng xác nhận trước TASK-002-09
 - 2026-12-24 — sửa theo review vòng 4: hậu quả thật của việc quên nhầm, phương án 2, câu về hai công cụ trong `[LV-R5]`, vòng riêng cho yêu cầu quên, hai ca eval mới
+- 2026-12-24 — người dùng xác nhận B14: vẫn quên, kể cả khi bot nhận ra yêu cầu sau khi đã đọc tài liệu
