@@ -1,6 +1,6 @@
 # Memory Bank · LAVIAN-BOT
 
-[Bắt đầu từ bàn giao hiện tại](current.md) · [Tổng quan REQ-001](requirements/REQ-001.md) · [Quy ước cập nhật](#cap-nhat)
+[Bắt đầu từ bàn giao hiện tại](current.md) · [Tổng quan REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md) · [Quy ước cập nhật](#cap-nhat)
 
 Kho này lưu lịch sử phát triển cho người làm dự án, Codex và Claude Code. Dữ liệu hội thoại nhân viên nằm ngoài phạm vi.
 

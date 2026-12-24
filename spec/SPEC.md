@@ -4,17 +4,19 @@ Single source of truth for what is planned, in progress and true. The tables bel
 frontmatter of every file in `spec/` by `node scripts/spec.mjs index` (run automatically after each spec edit).
 
 <!-- AUTO-INDEX:START -->
-_Generated 2026-12-23 — do not edit between the markers._
+_Generated 2026-12-24 — do not edit between the markers._
 
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
 | [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 26/30 |
+| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 0/17 |
 
 ### Designs
 | ID | REQ | Status |
 |---|---|---|
 | [DESIGN-001](design/DESIGN-001.md) | REQ-001 | `approved` |
+| [DESIGN-002](design/DESIGN-002.md) | REQ-002 | `approved` |
 
 ### Tasks
 | ID | Title | Target | Size | Depends | Status |
@@ -49,6 +51,23 @@ _Generated 2026-12-23 — do not edit between the markers._
 | [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `done` |
 | [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 | [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
+| [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `pending` |
+| [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `pending` |
+| [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
+| [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `pending` |
+| [TASK-002-05](tasks/TASK-002-05.md) | DocumentIngestor: chia đoạn, embedding, hoàn tất và thay bản cũ | lavian-bot | M | TASK-002-03, TASK-002-15, TASK-002-16 | `pending` |
+| [TASK-002-06](tasks/TASK-002-06.md) | Worker tài liệu: hàng đợi riêng, tải từ Telegram, báo kết quả, quét định kỳ | lavian-bot | M | TASK-002-05 | `pending` |
+| [TASK-002-07](tasks/TASK-002-07.md) | Hội thoại nạp tài liệu: trạng thái, nút, văn bản | lavian-bot | M | TASK-002-06, TASK-002-15 | `pending` |
+| [TASK-002-08](tasks/TASK-002-08.md) | Lệnh /docs: danh sách, đổi phạm vi, xoá, thử lại | lavian-bot | M | TASK-002-14 | `pending` |
+| [TASK-002-09](tasks/TASK-002-09.md) | Agent: công cụ tìm tài liệu, hai bản prompt và kiểm nguồn bằng mã | lavian-bot | M | TASK-002-03, TASK-002-17 | `pending` |
+| [TASK-002-10](tasks/TASK-002-10.md) | Nối hỏi đáp tài liệu vào chat: ghi nguồn, bộ nhớ dài hạn, nhật ký | lavian-bot | M | TASK-002-09 | `pending` |
+| [TASK-002-11](tasks/TASK-002-11.md) | Nghiệm thu end-to-end REQ-002 với model và Telegram giả (CI) | lavian-bot | M | TASK-002-08, TASK-002-10 | `pending` |
+| [TASK-002-12](tasks/TASK-002-12.md) | Bộ eval tài liệu: câu có đáp án, không có đáp án, ngoài quyền | lavian-bot | M | TASK-002-05, TASK-002-10 | `pending` |
+| [TASK-002-13](tasks/TASK-002-13.md) | Chạy thật: Docker, bot dev, model và embedding thật | lavian-bot | S | TASK-002-11, TASK-002-12 | `pending` |
+| [TASK-002-14](tasks/TASK-002-14.md) | Nhận file trong Telegram: gate, hạn mức riêng, các bước nạp | lavian-bot | M | TASK-002-07 | `pending` |
+| [TASK-002-15](tasks/TASK-002-15.md) | DocumentService: tạo, thay, đổi phạm vi, xoá, thử lại, nhật ký | lavian-bot | M | TASK-002-02 | `pending` |
+| [TASK-002-16](tasks/TASK-002-16.md) | Bộ đọc PDF, DOCX, XLSX | lavian-bot | M | TASK-002-01, TASK-002-04 | `pending` |
+| [TASK-002-17](tasks/TASK-002-17.md) | Dấu nguồn: đọc dấu, đánh số, dòng nguồn, khối đoạn văn | lavian-bot | S | TASK-002-02 | `pending` |
 
 ### Test plans
 | ID | Task | Status |
@@ -77,6 +96,10 @@ _Generated 2026-12-23 — do not edit between the markers._
 | [ADR-008](adr/ADR-008.md) | Chọn ngôn ngữ trả lời: model tự theo ngôn ngữ tin nhắn theo quy tắc prompt, tự nhận ra yêu cầu đổi ngôn ngữ và lưu theo phiên qua công cụ, không thêm thư viện nhận diện ngôn ngữ | `proposed` | 2026-12-18 |
 | [ADR-009](adr/ADR-009.md) | Mục nhớ đa ngôn ngữ: extractor sinh sẵn bản vi/en/id lúc trích xuất, lưu jsonb, không dịch lúc hiển thị | `proposed` | 2026-12-18 |
 | [ADR-010](adr/ADR-010.md) | Chống prompt injection đa ngôn ngữ: chuẩn hoá văn bản + bộ phát hiện tất định làm tín hiệu phụ, không chặn tin; quyền vẫn chỉ từ DB | `proposed` | 2026-12-18 |
+| [ADR-011](adr/ADR-011.md) | Tìm đoạn tài liệu: embedding đa ngôn ngữ qua LiteLLM, pgvector quét chính xác, lọc quyền trong SQL | `proposed` | 2026-12-23 |
+| [ADR-012](adr/ADR-012.md) | Hỏi đáp tài liệu: model gọi công cụ tìm, mã kiểm nguồn và viết câu không tìm thấy | `proposed` | 2026-12-23 |
+| [ADR-013](adr/ADR-013.md) | Tệp gốc: không lưu bản sao, worker tải lại từ Telegram bằng file_id | `proposed` | 2026-12-23 |
+| [ADR-014](adr/ADR-014.md) | Đọc file trong tiến trình con bị giới hạn, dùng pypdf, python-docx, openpyxl | `proposed` | 2026-12-23 |
 <!-- AUTO-INDEX:END -->
 
 ## Notes
