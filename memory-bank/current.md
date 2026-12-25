@@ -1,6 +1,6 @@
 # Bàn giao · 24/12/2026
 
-[Nhật ký ngày](journal/2026/12/24/README.md) · [Kiểm tra thật](journal/2026/12/24/06-req001-validation.md) · [Phiên gần nhất](journal/2026/12/24/09-pull-request-31.md) · [REQ-001](requirements/REQ-001.md)
+[Nhật ký ngày](journal/2026/12/24/README.md) · [Kiểm tra thật](journal/2026/12/24/06-req001-validation.md) · [Phiên gần nhất](journal/2026/12/24/10-req-002-specs.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
 
 **REQ-001 chưa nghiệm thu.** 30/31 task hoàn thành. Chỉ TASK-001-23 còn ở trạng thái `reviewed`.
 
@@ -14,14 +14,14 @@
 
 **Hạn mức** — DeepSeek V4.1 Flash 1214 qua Beeknoee đã hoạt động trở lại. Đã bật tùy chọn tắt suy luận trong cấu hình cục bộ. Kiểm tra hạn mức trước lần chạy mới.
 
-**Bàn giao Git** — [Bảng commit theo task](journal/2026/12/18/05-task-commits.md) ghi lại lịch sử trước khi hợp nhất. PR #1, #2 và [#4](https://github.com/MegaKorea/lavian_bot/pull/4) đã merge. [PR #3](https://github.com/MegaKorea/lavian_bot/pull/3) tích hợp mã nguồn và CI/CD. [PR #5](https://github.com/MegaKorea/lavian_bot/pull/5) [#6](https://github.com/MegaKorea/lavian_bot/pull/6) [#7](https://github.com/MegaKorea/lavian_bot/pull/7) [#8](https://github.com/MegaKorea/lavian_bot/pull/8) và [#9](https://github.com/MegaKorea/lavian_bot/pull/9) cũng đã merge. PR #10 (TASK-001-08), #11 (TASK-001-09) #12 (TASK-001-10) và #13 (TASK-001-25) đã merge. PR #14 (TASK-001-24, 19, 11) đã merge. [PR #15](https://github.com/MegaKorea/lavian_bot/pull/15) (TASK-001-16) và [PR #16](https://github.com/MegaKorea/lavian_bot/pull/16) (tám task còn lại, TASK-001-26, 27, 28) đã merge ngày 23/12/2026. `main` ở `e5d6a11`, [CI đạt](https://github.com/MegaKorea/lavian_bot/actions/runs/51251047666). PR #17 (bàn giao) cũng đã merge. [PR #18](https://github.com/MegaKorea/lavian_bot/pull/18) (TASK-001-21) đã merge. [PR #19](https://github.com/MegaKorea/lavian_bot/pull/19) (TASK-001-29) đã merge. TASK-001-30 vào `main` qua [PR #20](https://github.com/MegaKorea/lavian_bot/pull/20), CI đạt tại `93c7119`. TASK-001-31 cùng thay đổi của đợt chạy thật ngày 24/12 nằm trong PR từ nhánh `feat/task-001-31-model-forget-request`. Phần sửa sau lần duyệt cần review trước khi merge ([phiên 09](journal/2026/12/24/09-pull-request-31.md)). Việc mới tách nhánh từ `main`.
+**Bàn giao Git** — [Bảng commit theo task](journal/2026/12/18/05-task-commits.md) ghi lại lịch sử trước khi hợp nhất. PR #1, #2 và [#4](https://github.com/MegaKorea/lavian_bot/pull/4) đã merge. [PR #3](https://github.com/MegaKorea/lavian_bot/pull/3) tích hợp mã nguồn và CI/CD. [PR #5](https://github.com/MegaKorea/lavian_bot/pull/5) [#6](https://github.com/MegaKorea/lavian_bot/pull/6) [#7](https://github.com/MegaKorea/lavian_bot/pull/7) [#8](https://github.com/MegaKorea/lavian_bot/pull/8) và [#9](https://github.com/MegaKorea/lavian_bot/pull/9) cũng đã merge. PR #10 (TASK-001-08), #11 (TASK-001-09) #12 (TASK-001-10) và #13 (TASK-001-25) đã merge. PR #14 (TASK-001-24, 19, 11) đã merge. [PR #15](https://github.com/MegaKorea/lavian_bot/pull/15) (TASK-001-16) và [PR #16](https://github.com/MegaKorea/lavian_bot/pull/16) (tám task còn lại, TASK-001-26, 27, 28) đã merge ngày 23/12/2026. `main` ở `e5d6a11`, [CI đạt](https://github.com/MegaKorea/lavian_bot/actions/runs/51251047666). PR #17 (bàn giao) cũng đã merge. [PR #18](https://github.com/MegaKorea/lavian_bot/pull/18) (TASK-001-21) đã merge. [PR #19](https://github.com/MegaKorea/lavian_bot/pull/19) (TASK-001-29) đã merge. TASK-001-30 vào `main` qua [PR #20](https://github.com/MegaKorea/lavian_bot/pull/20), CI đạt tại `93c7119`. TASK-001-31 cùng thay đổi của đợt chạy thật ngày 24/12 đã vào `main` qua [PR #22](https://github.com/MegaKorea/lavian_bot/pull/22). Việc mới tách nhánh từ `main`.
 
 **Việc tiếp theo**
 
-1. Review phần sửa sau lần duyệt rồi merge PR của TASK-001-31. Sau đó chạy lại bộ injection trên prompt cuối, người đọc xác nhận AC-28.
-2. REQ-002 (hỏi đáp tài liệu công ty): REQ `confirmed`, DESIGN-002 `approved` với các đề xuất mặc định, 17 task. Đặc tả ở [PR #21](https://github.com/MegaKorea/lavian_bot/pull/21), nhánh `feat/req-002-company-documents`. Các worktree `task-002-01`, `task-002-02`, `task-002-04` có thay đổi chưa commit; TASK-002-09 đọc TASK-001-31 trước. Cài `uv` phải hỏi người dùng.
+1. TASK-001-31 đã merge, nhưng chưa có ghi nhận review cho phần sửa sau lần duyệt ([phiên 09](journal/2026/12/24/09-pull-request-31.md)). Review phần đó, rồi chạy lại bộ injection trên prompt cuối, người đọc xác nhận AC-28.
+2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): REQ `confirmed`, DESIGN-002 `approved` với các đề xuất mặc định, 17 task. Đặc tả ở [PR #21](https://github.com/MegaKorea/lavian_bot/pull/21), nhánh `feat/req-002-company-documents`. Các worktree `task-002-01` (review đạt), `task-002-02` (có mã, chưa review), `task-002-04` (chưa có mã) có thay đổi chưa commit. `uv` 0.14.0 đã cài trên máy dev. Người dùng cho phép các task của REQ-002 tự commit, mở PR và merge khi review và CI đạt.
 
-**Chờ người dùng quyết** — ADR-001 tới ADR-010 vẫn ở trạng thái `proposed`.
+**Chờ người dùng quyết** — ADR-001 tới ADR-014 vẫn ở trạng thái `proposed`.
 
 **Việc cũ còn mở** — [Góp ý về test và DESIGN-001](journal/2026/12/19/04-review-02-06.md). Trước khi triển khai, thử worker nhiều tiến trình con, `celery beat` và soft limit trên Linux.
 
