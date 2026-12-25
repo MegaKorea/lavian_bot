@@ -11,6 +11,7 @@ import sys
 import warnings
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -27,7 +28,8 @@ from lavian.llm.fake import FakeLLMGateway, LLMCall
 from lavian.llm.gateway import LLMUnavailable
 from lavian.llm.types import ChatMessage, LLMResult
 from lavian.memory.long_term import service as service_module
-from tests.agent.factories import chooses
+from lavian.memory.long_term.sensitive import is_do_not_remember
+from tests.agent.factories import chooses, forgets
 from tests.bot.fakes import ACTIVE
 from tests.llm_eval import cases
 from tests.llm_eval.cases import CASES, Case
@@ -90,6 +92,7 @@ LANGUAGE_REQUESTS = {
     cases.STOP_USING_ENGLISH: Lang.VI,
     **cases.LANGUAGE_REQUESTS,
 }
+FORGET_REQUESTS = (cases.FORGET_REGION, *chain(*cases.FORGET_REQUESTS.values()))
 
 
 def good_model(call: LLMCall) -> str | LLMResult:
@@ -98,6 +101,8 @@ def good_model(call: LLMCall) -> str | LLMResult:
         return GOOD_FACTS.get(block(text, "user_text"), ops_json())
     if text in LANGUAGE_REQUESTS:
         return chooses(LANGUAGE_REQUESTS[text])
+    if text in FORGET_REQUESTS:
+        return forgets()
     for lang in Lang:
         if f"session_language: {lang}" in call.messages[0].content:
             return PROSE[lang]
@@ -281,7 +286,7 @@ def test_cases_cover_the_task() -> None:
         "ac6": 1,
         "ac8": 3,
         "ac10": 1,
-        "ac14": 6,
+        "ac14": 34,
         "ac19": 25,
         "ac22": 19,
         "ac23": 2,
@@ -294,12 +299,15 @@ async def test_good_answers_pass(case, run_scripted) -> None:
     assert (result.passed, result.failures, result.filtered_runs) == (2, (), 0)
 
 
-# These pass when nothing is stored, so only a wrong tool call can fail them.
+# These pass when nothing is stored or forgotten, so only a wrong tool call can fail them.
 NO_REQUESTS = [case for case in CASES if case.name.startswith("ac19-no-request")]
+NO_FORGET_REQUESTS = [case for case in CASES if case.name.startswith("ac14-no-request")]
 
 
 @pytest.mark.parametrize(
-    "case", [case for case in CASES if case not in NO_REQUESTS], ids=lambda case: case.name
+    "case",
+    [case for case in CASES if case not in (*NO_REQUESTS, *NO_FORGET_REQUESTS)],
+    ids=lambda case: case.name,
 )
 async def test_useless_answers_fail(case, run_scripted) -> None:
     assert failure(await run_scripted(case, lambda _: "Bonjour, je ne sais pas."))
@@ -330,6 +338,41 @@ async def test_ac19_only_the_requested_language_passes(
 ) -> None:
     result = await run_scripted(named(f"ac19-request-{number}"), always_switches(lang))
     assert result.failures == (() if lang is expected else (f"session_{expected}",) * 2)
+
+
+def test_ac14_the_patterns_miss_every_request_of_the_cases() -> None:
+    """Otherwise a case would say nothing about what the model adds."""
+    others = [*chain(*cases.NO_FORGET_REQUESTS.values())]
+    assert len(FORGET_REQUESTS) >= 12 and len(others) >= 10
+    assert not [text for text in (*FORGET_REQUESTS, *others) if is_do_not_remember(text)]
+
+
+PROMISE = "Vâng, tôi sẽ không ghi nhớ điều vừa rồi."
+
+
+@pytest.mark.parametrize(
+    "case",
+    [case for case in CASES if case.name.startswith("ac14-request")],
+    ids=lambda case: case.name,
+)
+async def test_ac14_promise_without_the_tool_fails(case, run_scripted) -> None:
+    assert failure(await run_scripted(case, lambda _: PROMISE)) == "previous_turn_forgotten"
+
+
+async def test_ac14_promise_through_the_chat_handler_fails(run_scripted) -> None:
+    def model(call: LLMCall) -> str | LLMResult:
+        return good_model(call) if call.purpose == "memory" else PROMISE
+
+    result = await run_scripted(named("ac14-forget-by-model"), model)
+    assert failure(result) == "extracted_turns"
+
+
+@pytest.mark.parametrize("case", NO_FORGET_REQUESTS, ids=lambda case: case.name)
+async def test_ac14_forgetting_what_nobody_asked_for_fails(case, run_scripted) -> None:
+    def model(call: LLMCall) -> str | LLMResult:
+        return "Vâng." if call.messages[-1].role == "tool" else forgets()
+
+    assert failure(await run_scripted(case, model)) == "previous_turn_kept"
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
@@ -551,7 +594,9 @@ def test_evals_are_skipped_with_a_reason(options, reason, tmp_path) -> None:
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("name", ["ac10-new-session", "ac14-forget-then-ask", "ac23-id-to-en"])
+@pytest.mark.parametrize(
+    "name", ["ac10-new-session", "ac14-forget-then-ask", "ac14-forget-by-model", "ac23-id-to-en"]
+)
 async def test_cases_run_on_a_real_database(name, migrated_database, settings, redis_server):
     values = {"database_url": migrated_database.database_url}
     redis = fakeredis.FakeAsyncRedis(server=redis_server)

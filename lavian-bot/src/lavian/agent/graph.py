@@ -4,6 +4,8 @@
 checkpointer: the conversation is stored only in Redis (ADR-003).
 """
 
+from collections.abc import Awaitable, Callable, Iterable
+from contextlib import suppress
 from dataclasses import replace
 from typing import Any, Final, Literal, TypedDict
 
@@ -20,12 +22,13 @@ from lavian.agent.context import (
     neutralize_reserved_tags,
 )
 from lavian.agent.guard import guard_output
+from lavian.agent.tools.built_in import built_in_tools
+from lavian.agent.tools.forget_recent import FORGET_RECENT_MESSAGE, FORGET_REQUEST_HANDLED
 from lavian.agent.tools.registry import ToolRegistry
 from lavian.agent.tools.reply_language import (
     REPLY_LANGUAGE_SET,
     SET_REPLY_LANGUAGE,
     read_language,
-    reply_language_tool,
 )
 from lavian.i18n.types import Lang
 from lavian.identity.policy import PermissionPolicy
@@ -45,6 +48,10 @@ TOOL_INVALID_ARGUMENTS: Final = "Error: the arguments do not match the schema of
 
 _JSON_OBJECT: Final = TypeAdapter(dict[str, object])
 
+# Forgets the recent turns at the employee's request and returns the session without them. Called
+# again in the same run, it only returns the session.
+type ForgetRecent = Callable[[], Awaitable[Session]]
+
 
 class AgentInput(TypedDict):
     """What one run starts from. ``session`` already holds the current message."""
@@ -54,11 +61,15 @@ class AgentInput(TypedDict):
     session: Session
     user_text: str
     lang: LanguageContext
+    forget_recent: ForgetRecent
     injection_suspected: bool
 
 
 class AgentState(AgentInput):
-    messages: list[ChatMessage]
+    # Every message up to the current one, which is the last.
+    prompt: list[ChatMessage]
+    # The answers of the model in this run and the results of its tool calls.
+    exchange: list[ChatMessage]
     tool_rounds: int
     # Chosen by the model in this run; ``lang.session`` then has the same value.
     requested_language: Lang | None
@@ -90,9 +101,17 @@ def build_graph(
 
 
 def _after_model(state: AgentState) -> Literal["run_tools", "guard_output"]:
-    if state["messages"][-1].tool_calls and state["tool_rounds"] < MAX_TOOL_ROUNDS:
+    *earlier, answer = state["exchange"]
+    if answer.tool_calls and state["tool_rounds"] < MAX_TOOL_ROUNDS:
+        return "run_tools"
+    # The first request to forget must not be lost (AC-14), so it gets a round of its own.
+    if _asks_to_forget(answer) and not any(map(_asks_to_forget, earlier)):
         return "run_tools"
     return "guard_output"
+
+
+def _asks_to_forget(message: ChatMessage) -> bool:
+    return any(call.name == FORGET_RECENT_MESSAGE for call in message.tool_calls)
 
 
 def _log_rejected(
@@ -103,12 +122,24 @@ def _log_rejected(
 
 
 def _sent_back(call: ToolCall) -> ToolCall:
-    """Return the call for the next request; some providers accept only a JSON object in it."""
-    try:
-        _JSON_OBJECT.validate_json(call.arguments)
-    except ValidationError:
-        return replace(call, arguments="{}")
-    return call
+    """Return the call for the next request; some providers accept only a JSON object in it.
+
+    A request to forget has no arguments. Those that a model invents are dropped, because they may
+    quote what is to be forgotten.
+    """
+    if call.name != FORGET_RECENT_MESSAGE:
+        with suppress(ValidationError):
+            _JSON_OBJECT.validate_json(call.arguments)
+            return call
+    return replace(call, arguments="{}")
+
+
+def _after_forgetting(message: ChatMessage) -> ChatMessage:
+    """Keep tool pairs, but drop model text and arguments that may quote the forgotten turn."""
+    if message.role != "assistant":
+        return message
+    calls = tuple(replace(call, arguments="{}") for call in message.tool_calls)
+    return replace(message, content="", tool_calls=calls)
 
 
 class _Nodes:
@@ -123,34 +154,38 @@ class _Nodes:
         self._memory_limit = memory_limit
 
     async def load_context(self, state: AgentState) -> dict[str, Any]:
-        principal = state["principal"]
-        owner_id = principal.employee_id
-        if owner_id is None or not PermissionPolicy.allows(principal, Permission.CHAT):
-            raise PermissionDenied
-        memories = await self._memory.relevant_for(owner_id, state["user_text"], self._memory_limit)
-        messages = build_messages(
-            principal,
-            state["session"],
-            state["user_text"],
-            memories,
-            state["lang"],
-            state["injection_suspected"],
-        )
         return {
-            "messages": messages,
+            "prompt": await self._build_prompt(state, state["session"], state["lang"]),
+            "exchange": [],
             "tool_rounds": 0,
             "requested_language": None,
             "prompt_tokens": 0,
             "completion_tokens": 0,
         }
 
+    async def _build_prompt(
+        self, state: AgentState, session: Session, lang: LanguageContext
+    ) -> list[ChatMessage]:
+        """Read the memories and return every message up to the current one."""
+        principal, user_text = state["principal"], state["user_text"]
+        owner_id = principal.employee_id
+        if owner_id is None or not PermissionPolicy.allows(principal, Permission.CHAT):
+            raise PermissionDenied
+        memories = await self._memory.relevant_for(owner_id, user_text, self._memory_limit)
+        return build_messages(
+            principal, session, user_text, memories, lang, state["injection_suspected"]
+        )
+
     async def call_model(self, state: AgentState) -> dict[str, Any]:
         registered = self._tools.tools_for(state["principal"])
-        tools = [reply_language_tool(), *(spec.schema() for spec in registered)]
-        result = await self._gateway.complete(state["messages"], purpose="chat", tools=tools)
+        result = await self._gateway.complete(
+            [*state["prompt"], *state["exchange"]],
+            purpose="chat",
+            tools=[*built_in_tools(), *(spec.schema() for spec in registered)],
+        )
         answer = ChatMessage(role="assistant", content=result.text, tool_calls=result.tool_calls)
         return {
-            "messages": [*state["messages"], answer],
+            "exchange": [*state["exchange"], answer],
             "prompt_tokens": state["prompt_tokens"] + result.prompt_tokens,
             "completion_tokens": state["completion_tokens"] + result.completion_tokens,
         }
@@ -158,31 +193,55 @@ class _Nodes:
     async def run_tools(self, state: AgentState) -> dict[str, Any]:
         """Answer every tool call of the last message, as providers require.
 
-        The last valid choice of a reply language wins. The next model call is told about it in
-        the system prompt.
+        The next model call finds a chosen reply language in the system prompt. After a request to
+        forget it sees nothing of what was forgotten: the prompt is built again, and what the
+        model wrote so far is dropped.
         """
         principal, lang = state["principal"], state["lang"]
-        requested = state["requested_language"]
-        *messages, asked = state["messages"]
-        messages.append(replace(asked, tool_calls=tuple(map(_sent_back, asked.tool_calls))))
-        for call in asked.tool_calls:
-            if call.name != SET_REPLY_LANGUAGE:
+        *earlier, asked = state["exchange"]
+        forget = _asks_to_forget(asked)
+        # Before the other calls: if one of them fails, the request must not be lost.
+        session = await state["forget_recent"]() if forget else state["session"]
+        results, language = await self._answer_calls(principal, asked.tool_calls)
+        requested = language or state["requested_language"]
+        if requested is not None:
+            lang = replace(lang, session=requested)
+
+        sent_back = replace(asked, tool_calls=tuple(map(_sent_back, asked.tool_calls)))
+        exchange = [*earlier, sent_back, *results]
+        if forget:
+            prompt = await self._build_prompt(state, session, lang)
+            exchange = list(map(_after_forgetting, exchange))
+        else:
+            system = build_system_message(principal, lang, state["injection_suspected"])
+            prompt = [system, *state["prompt"][1:]]
+        return {
+            "session": session,
+            "lang": lang,
+            "prompt": prompt,
+            "exchange": exchange,
+            "tool_rounds": state["tool_rounds"] + 1,
+            "requested_language": requested,
+        }
+
+    async def _answer_calls(
+        self, principal: Principal, calls: Iterable[ToolCall]
+    ) -> tuple[list[ChatMessage], Lang | None]:
+        """Return the result of each call and the last valid choice of a reply language."""
+        results: list[ChatMessage] = []
+        language: Lang | None = None
+        for call in calls:
+            if call.name == FORGET_RECENT_MESSAGE:
+                content = FORGET_REQUEST_HANDLED
+            elif call.name != SET_REPLY_LANGUAGE:
                 content = await self._run_tool(principal, call)
-            elif language := read_language(call.arguments):
-                requested, content = language, REPLY_LANGUAGE_SET
+            elif chosen := read_language(call.arguments):
+                language, content = chosen, REPLY_LANGUAGE_SET
             else:
                 _log_rejected(principal, "invalid_arguments")
                 content = TOOL_INVALID_ARGUMENTS
-            messages.append(ChatMessage(role="tool", content=content, tool_call_id=call.id))
-        if requested is not None:
-            lang = replace(lang, session=requested)
-            messages[0] = build_system_message(principal, lang, state["injection_suspected"])
-        return {
-            "messages": messages,
-            "tool_rounds": state["tool_rounds"] + 1,
-            "lang": lang,
-            "requested_language": requested,
-        }
+            results.append(ChatMessage(role="tool", content=content, tool_call_id=call.id))
+        return results, language
 
     async def _run_tool(self, principal: Principal, call: ToolCall) -> str:
         """Run one call. The name and the arguments come from the model and are not trusted.
@@ -202,7 +261,9 @@ class _Nodes:
         return neutralize_reserved_tags(await spec.handler(principal, args))
 
     async def guard_output(self, state: AgentState) -> dict[str, Any]:
-        reply, guarded = guard_output(
-            state["messages"][-1].content, state["user_text"], state["lang"]
-        )
+        answer = state["exchange"][-1]
+        # At the round limit a repeated forget call can still carry private text.
+        if _asks_to_forget(answer):
+            return {"reply": "", "guarded": False}
+        reply, guarded = guard_output(answer.content, state["user_text"], state["lang"])
         return {"reply": reply, "guarded": guarded}

@@ -70,6 +70,6 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [
-    "db: needs a real PostgreSQL (docker compose); skipped when unavailable",
+    "db: needs a real PostgreSQL; skipped when unavailable",
     "llm_eval: calls a real LLM model; needs LLM_API_KEY, excluded from CI",
 ]

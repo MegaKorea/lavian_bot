@@ -75,6 +75,7 @@ class Settings(LogSettings):
     llm_api_base: str | None = None
     llm_timeout_seconds: PositiveInt = 30
     llm_max_output_tokens: PositiveInt = 1024
+    llm_disable_thinking: bool = False
     # None is not sent: some models reject the parameter.
     llm_temperature: Temperature | None = None
     llm_memory_temperature: Temperature | None = None

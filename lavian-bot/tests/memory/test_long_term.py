@@ -6,7 +6,7 @@ A dictionary replaces the database; tests/db/test_long_term_memory.py covers the
 import inspect
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -33,6 +33,15 @@ CLEAN = {
 }
 NIK = "NIK 3201234567890001"  # synthetic
 CARD = "4111 1111 1111 1111"  # published test number
+
+
+@pytest.mark.parametrize(("offset", "limit", "total"), [(0, 10, 0), (10, 10, 3), (0, 0, 3)])
+async def test_empty_page_skips_count_only_for_partial_first_page(offset, limit, total):
+    session = AsyncMock()
+    session.scalars.return_value = []
+    session.scalar.return_value = 3
+    assert await MemoryRepository(session).list(OWNER, offset, limit) == ([], total)
+    assert session.scalar.await_count == int(total != 0)
 
 
 def text(**versions: str) -> LocalizedText:

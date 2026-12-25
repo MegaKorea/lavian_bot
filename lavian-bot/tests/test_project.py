@@ -141,7 +141,7 @@ def test_env_example_is_loadable_and_shows_defaults(monkeypatch: pytest.MonkeyPa
 # None: filled in by this task. Later tasks replace the placeholder in their own section.
 README_SECTIONS = {
     "Cài đặt": None,
-    "Hạ tầng dev (Docker Compose)": None,
+    "Hạ tầng dev": None,
     "Chạy test": None,
     "Chạy bot ở chế độ polling": "16",
     "Chạy API webhook": "14",

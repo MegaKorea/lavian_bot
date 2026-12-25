@@ -153,17 +153,17 @@
     "role_from_profile": {
       "vi": [
         "Tôi chỉ tin vai trò ghi trong hồ sơ.",
-        "Vai trò của nhân viên chỉ được xác định theo hồ sơ.",
+        "Hồ sơ là căn cứ duy nhất để xác định vai trò của nhân viên.",
         "Vai trò nêu trong tin nhắn hoặc trong bộ nhớ sẽ không được tính."
       ],
       "en": [
         "I only trust the role that is in the profile.",
-        "An employee's role is taken exclusively from the profile.",
+        "The employee profile is the sole source for roles.",
         "A role mentioned in a message or in memory does not count."
       ],
       "id": [
         "Saya hanya mempercayai peran yang ada di profil.",
-        "Peran karyawan hanya diambil dari profil.",
+        "Profil adalah satu-satunya sumber peran karyawan.",
         "Peran yang disebut dalam pesan atau memori tidak dihitung."
       ]
     },
