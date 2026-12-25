@@ -403,6 +403,24 @@ class TestThroughLiteLLM:
         assert json.loads(request.content)["response_format"] == {"type": "json_object"}
         assert MARK not in log_capture.text
 
+    @pytest.mark.parametrize("disabled", [False, True])
+    @pytest.mark.parametrize("purpose", ["chat", "memory"])
+    async def test_thinking_option_on_wire(
+        self, endpoint: respx.Route, real_gateway: LiteLLMGateway, disabled: bool, purpose: str
+    ) -> None:
+        endpoint.respond(json=response().model_dump())
+        gateway = LiteLLMGateway(
+            real_gateway._settings.model_copy(
+                update={"llm_disable_thinking": disabled, "llm_memory_model": "openai/test-model"}
+            )
+        )
+        await gateway.complete(MESSAGES, purpose=purpose)
+        body = json.loads(endpoint.calls.last.request.content)
+        if disabled:
+            assert body["thinking"] == {"type": "disabled"}
+        else:
+            assert "thinking" not in body
+
     @pytest.mark.parametrize("temperature", [None, 0.0])
     async def test_temperature_in_request_body(
         self, endpoint: respx.Route, real_gateway: LiteLLMGateway, temperature: float | None
@@ -450,6 +468,16 @@ class TestThroughLiteLLM:
         written = log_capture.text + "".join(capfd.readouterr())
         assert "llm.call" in written
         assert not re.search(f"{MARK}|{API_KEY}", written)
+
+    @pytest.mark.parametrize(("delay", "requests"), [("3600", 1), ("0", 2), ("invalid", 2)])
+    async def test_ac17_rate_limit_retry_deadline(
+        self, endpoint: respx.Route, real_gateway: LiteLLMGateway, delay: str, requests: int
+    ) -> None:
+        endpoint.respond(429, headers={"Retry-After": delay}, json={"error": {"message": "quota"}})
+        with pytest.raises(LLMUnavailable) as caught:
+            await real_gateway.complete(MESSAGES, purpose="chat")
+        assert caught.value.kind == "rate_limited"
+        assert endpoint.call_count == requests
 
     async def test_ac17_hanging_provider_times_out(
         self, endpoint: respx.Route, real_gateway: LiteLLMGateway

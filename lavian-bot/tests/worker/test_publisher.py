@@ -136,6 +136,19 @@ def test_publisher_and_worker_use_the_same_queue(settings):
         assert publisher.conf[name] == worker_app.conf[name]
 
 
+@pytest.mark.parametrize("shared", [True, False])
+def test_broker_key_prefix_matches_worker(settings, monkeypatch, shared):
+    from lavian.worker.celery_app import _celery_config
+
+    if shared:
+        monkeypatch.setenv("CELERY_BROKER_URL", settings.redis_url.get_secret_value())
+        settings.celery_broker_url = settings.redis_url
+    publisher = create_publisher(settings)
+    expected = "lavian:celery:" if shared else None
+    assert publisher.conf.broker_transport_options.get("global_keyprefix") == expected
+    assert _celery_config()["broker_transport_options"].get("global_keyprefix") == expected
+
+
 def test_invalid_broker_url_is_reported_without_its_password(settings):
     settings.celery_broker_url = SecretStr("redis://:SecretMarker/x@localhost:6379/1")
     with pytest.raises(ValueError, match="CELERY_BROKER_URL") as error:

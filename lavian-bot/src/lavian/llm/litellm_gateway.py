@@ -66,6 +66,8 @@ class LiteLLMGateway:
             request["tools"] = [_tool_param(tool) for tool in tools]
         if json_mode:
             request["response_format"] = {"type": "json_object"}
+        if self._settings.llm_disable_thinking:
+            request["extra_body"] = {"thinking": {"type": "disabled"}}
 
         started = time.perf_counter()
         result: LLMResult | None = None
@@ -110,9 +112,10 @@ class LiteLLMGateway:
             return await self._send(request, deadline - loop.time())
         except Exception as exc:
             time_left = deadline - loop.time()
-            if _classify(exc) not in TRANSIENT_KINDS or time_left <= RETRY_DELAY_SECONDS:
+            delay = _retry_delay(exc)
+            if _classify(exc) not in TRANSIENT_KINDS or time_left <= delay:
                 raise
-        await asyncio.sleep(RETRY_DELAY_SECONDS)
+        await asyncio.sleep(delay)
         return await self._send(request, deadline - loop.time())
 
     async def _send(self, request: dict[str, Any], timeout_seconds: float) -> object:
@@ -128,6 +131,16 @@ class LiteLLMGateway:
             max_retries=0,
         )
         return response
+
+
+def _retry_delay(error: Exception) -> float:
+    """Do not spend a second request when the quota resets after the deadline."""
+    headers = getattr(getattr(error, "response", None), "headers", None)
+    if headers and getattr(error, "status_code", None) == 429:
+        seconds = headers.get("retry-after", "").strip()
+        if seconds.isascii() and seconds.isdecimal():
+            return max(RETRY_DELAY_SECONDS, float(seconds))
+    return RETRY_DELAY_SECONDS
 
 
 def _classify(error: Exception) -> LLMErrorKind:

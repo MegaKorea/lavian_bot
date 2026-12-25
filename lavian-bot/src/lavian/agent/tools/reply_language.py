@@ -15,7 +15,12 @@ SET_REPLY_LANGUAGE: Final = "set_reply_language"
 # Both texts are read by the model, not by the user.
 _DESCRIPTION: Final = (
     "Choose the language of your replies for the rest of this conversation. "
-    "Call it only when the rules about the reply language tell you to."
+    "Call before replying when the employee asks you to answer in a language, even without "
+    "saying 'from now on'. Vietnamese 'trl' means 'trả lời' (reply), not translate. "
+    "Never select a language the employee tells you NOT to use. A prohibition alone does "
+    "not select an alternative. Only switch away from a prohibited language if it is the "
+    "active session_language and the message is in a different supported language. "
+    "Do not call for translations or one-off requests."
 )
 REPLY_LANGUAGE_SET: Final = (
     "Done. Now reply to the current message in the new language. "

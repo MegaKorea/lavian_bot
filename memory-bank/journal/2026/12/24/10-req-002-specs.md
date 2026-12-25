@@ -1,4 +1,4 @@
-# 01 · Đặc tả REQ-002: hỏi đáp tài liệu công ty
+# 10 · Đặc tả REQ-002: hỏi đáp tài liệu công ty
 
 [Mục lục ngày](README.md) · [Bàn giao](../../../../current.md) · [REQ-002](../../../../requirements/REQ-002.md)
 
