@@ -13,7 +13,19 @@ from lavian.core.config import Settings
 from lavian.i18n.types import DEFAULT_LANG, LANG_LABELS, Lang
 
 ROOT = Path(__file__).parent.parent
-PACKAGES = ["core", "db", "identity", "memory", "llm", "agent", "bot", "api", "worker", "i18n"]
+PACKAGES = [
+    "core",
+    "db",
+    "identity",
+    "memory",
+    "knowledge",
+    "llm",
+    "agent",
+    "bot",
+    "api",
+    "worker",
+    "i18n",
+]
 SECRET_PATTERNS = [
     re.compile(r"\b\d{8,}:[A-Za-z0-9_-]{30,}"),  # Telegram bot token
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),

@@ -64,6 +64,14 @@ ALLOWED_LOG_FIELDS: Final = frozenset(
         "http_method",
         "http_path",
         "http_status",
+        # Documents: IDs, kinds and counts, never a name or a query (REQ-002 AC-20).
+        "document_id",
+        "replaced_document_id",
+        "scope",
+        "file_format",
+        "pages",
+        "passages",
+        "searches",
     }
 )
 

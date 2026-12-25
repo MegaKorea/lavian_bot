@@ -1,6 +1,7 @@
-"""Rules of DESIGN-001, "Data model", enforced by the migrated database itself."""
+"""Rules of DESIGN-001 and DESIGN-002, "Data model", enforced by the migrated database itself."""
 
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -10,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lavian.core import clock
 from lavian.db.models import (
+    Base,
     Department,
+    Document,
+    DocumentFormat,
+    DocumentPassage,
+    DocumentScope,
+    DocumentStatus,
     Employee,
     EmployeeStatus,
     MemoryCategory,
@@ -18,6 +25,7 @@ from lavian.db.models import (
     Role,
 )
 from lavian.i18n.types import Lang
+from lavian.knowledge.types import PlaceKind
 
 pytestmark = pytest.mark.db
 
@@ -47,6 +55,38 @@ async def _add_employee(session: AsyncSession, telegram_user_id: int = 1) -> Emp
     return employee
 
 
+def _document(employee: Employee, **values: Any) -> Document:
+    """Return a document for the whole company, unless `values` say otherwise."""
+    defaults = {
+        "title": "Quy định nghỉ phép",
+        "file_format": DocumentFormat.PDF,
+        "scope": DocumentScope.COMPANY,
+        "responsible_id": employee.id,
+    }
+    return Document(**defaults | values)
+
+
+async def _add_document(session: AsyncSession, employee: Employee, **values: Any) -> Document:
+    document = _document(employee, **values)
+    session.add(document)
+    await session.flush()
+    return document
+
+
+def _passage(document: Document, ordinal: int = 1, **values: Any) -> DocumentPassage:
+    defaults = {"content": "Mỗi năm 12 ngày.", "embedding": [0.5, 1.0]}
+    return DocumentPassage(document_id=document.id, ordinal=ordinal, **defaults | values)
+
+
+async def _assert_check_refuses(session: AsyncSession, row: Base, constraint: str) -> None:
+    session.add(row)
+    with pytest.raises(IntegrityError) as caught:
+        await session.flush()
+    assert caught.value.orig.sqlstate == CHECK_VIOLATION
+    # With the quotes, so that a name with another prefix does not match.
+    assert f'"{constraint}"' in str(caught.value.orig)
+
+
 async def _enum_labels(session: AsyncSession, name: str) -> list[str]:
     labels = await session.scalars(
         text(
@@ -65,6 +105,9 @@ async def _enum_labels(session: AsyncSession, name: str) -> list[str]:
         ("employee_role", Role),
         ("employee_status", EmployeeStatus),
         ("memory_category", MemoryCategory),
+        ("document_status", DocumentStatus),
+        ("document_scope", DocumentScope),
+        ("document_format", DocumentFormat),
     ],
 )
 async def test_enum_labels_match_python_enums(
@@ -144,12 +187,8 @@ async def test_ac23_memory_content_requires_all_three_languages(
 ) -> None:
     employee = await _add_employee(db_session)
     content = {lang: sentence for lang, sentence in CONTENT.items() if lang != missing}
-    db_session.add(_memory_item(employee, content))
-    with pytest.raises(IntegrityError) as caught:
-        await db_session.flush()
-    assert caught.value.orig.sqlstate == CHECK_VIOLATION
-    # With the quotes, so that a name with another prefix does not match.
-    assert '"ck_memory_items_content_languages"' in str(caught.value.orig)
+    item = _memory_item(employee, content)
+    await _assert_check_refuses(db_session, item, "ck_memory_items_content_languages")
 
 
 async def test_ac21_preferred_language_enum_rejects_unknown_code(
@@ -168,3 +207,83 @@ async def test_ac21_preferred_language_enum_rejects_unknown_code(
     await db_session.rollback()
 
     assert tuple((await db_session.execute(languages)).one()) == (Lang.ID, "zh-hans")
+
+
+async def test_new_document_is_being_processed(db_session: AsyncSession) -> None:
+    employee = await _add_employee(db_session)
+    await _add_document(db_session, employee)
+    columns = select(Document.status, Document.department_ids, Document.roles)
+    stored = (await db_session.execute(columns)).one()
+    assert tuple(stored) == (DocumentStatus.PROCESSING, [], [])
+
+
+@pytest.mark.parametrize(
+    ("values", "constraint"),
+    [
+        ({"scope": DocumentScope.DEPARTMENTS}, "ck_documents_departments_scope"),
+        ({"department_ids": [1]}, "ck_documents_departments_scope"),
+        ({"scope": DocumentScope.ROLES}, "ck_documents_roles_scope"),
+        ({"roles": [Role.EMPLOYEE]}, "ck_documents_roles_scope"),
+        ({"scope": DocumentScope.ROLES, "roles": ["root"]}, "ck_documents_known_roles"),
+        # Administrators read every document, so a scope never names them.
+        (
+            {"scope": DocumentScope.ROLES, "roles": [Role.EMPLOYEE, Role.ADMIN]},
+            "ck_documents_known_roles",
+        ),
+    ],
+)
+async def test_ac15_scope_must_name_exactly_its_readers(
+    db_session: AsyncSession, values: dict[str, Any], constraint: str
+) -> None:
+    employee = await _add_employee(db_session)
+    await _assert_check_refuses(db_session, _document(employee, **values), constraint)
+
+
+@pytest.mark.parametrize(
+    ("place_kind", "place", "constraint"),
+    [
+        (PlaceKind.PAGE, None, "ck_document_passages_place_with_kind"),
+        (None, "3", "ck_document_passages_place_with_kind"),
+        ("row", "3", "ck_document_passages_place_kind"),
+    ],
+)
+async def test_passage_place_must_be_complete_and_known(
+    db_session: AsyncSession, place_kind: str | None, place: str | None, constraint: str
+) -> None:
+    document = await _add_document(db_session, await _add_employee(db_session))
+    passage = _passage(document, place_kind=place_kind, place=place)
+    await _assert_check_refuses(db_session, passage, constraint)
+
+
+async def test_passages_keep_place_and_embeddings_of_any_size(db_session: AsyncSession) -> None:
+    document = await _add_document(db_session, await _add_employee(db_session))
+    places = [(kind.value, "3") for kind in PlaceKind] + [(None, None)]
+    expected = [(*place, [0.5, -1.0] * size) for size, place in enumerate(places, start=1)]
+    db_session.add_all(
+        _passage(document, ordinal, place_kind=kind, place=place, embedding=embedding)
+        for ordinal, (kind, place, embedding) in enumerate(expected)
+    )
+    await db_session.flush()
+
+    stored = await db_session.execute(
+        select(
+            DocumentPassage.place_kind, DocumentPassage.place, DocumentPassage.embedding
+        ).order_by(DocumentPassage.ordinal)
+    )
+    assert [tuple(row) for row in stored] == expected
+
+
+async def test_document_delete_cascades_to_passages_and_waiting_replacement(
+    db_session: AsyncSession,
+) -> None:
+    employee = await _add_employee(db_session)
+    deleted = await _add_document(db_session, employee)
+    kept = await _add_document(db_session, employee)
+    await _add_document(db_session, employee, replaces_id=deleted.id)
+    db_session.add_all([_passage(deleted, 1), _passage(deleted, 2), _passage(kept)])
+    await db_session.flush()
+
+    await db_session.execute(delete(Document).where(Document.id == deleted.id))
+
+    assert (await db_session.scalars(select(Document.id))).all() == [kept.id]
+    assert (await db_session.scalars(select(DocumentPassage.document_id))).all() == [kept.id]
