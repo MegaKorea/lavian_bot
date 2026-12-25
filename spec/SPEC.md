@@ -10,7 +10,7 @@ _Generated 2026-12-25 — do not edit between the markers._
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
 | [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 30/31 |
-| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 0/17 |
+| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 1/17 |
 
 ### Designs
 | ID | REQ | Status |
@@ -52,7 +52,7 @@ _Generated 2026-12-25 — do not edit between the markers._
 | [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 | [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
 | [TASK-001-31](tasks/TASK-001-31.md) | Model nhận ra yêu cầu đừng nhớ, cùng với mẫu hiện có (AC-14, AC-22) | lavian-bot | M | TASK-001-24, TASK-001-27, TASK-001-29, TASK-001-30 | `done` |
-| [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `pending` |
+| [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `done` |
 | [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `reviewed` |
 | [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
 | [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `pending` |
