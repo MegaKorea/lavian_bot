@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from lavian.agent.context import LanguageContext, build_messages
+from lavian.agent.tools.forget_recent import FORGET_RECENT_MESSAGE
 from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.i18n.types import Lang
 from lavian.identity.types import EmployeeStatus, Principal, Role
@@ -77,3 +78,8 @@ def chooses(language: str) -> LLMResult:
     """Return the answer of a model that asks to keep a reply language."""
     arguments = json.dumps({"language": language})
     return LLMResult(text="", tool_calls=(ToolCall("1", SET_REPLY_LANGUAGE, arguments),))
+
+
+def forgets(text="", arguments="{}") -> LLMResult:
+    """Return the answer of a model that recognised a request to forget."""
+    return LLMResult(text=text, tool_calls=(ToolCall("1", FORGET_RECENT_MESSAGE, arguments),))

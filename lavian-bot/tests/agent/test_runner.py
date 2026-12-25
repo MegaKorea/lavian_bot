@@ -13,6 +13,8 @@ from lavian.agent.context import ChatContext, LanguageContext
 from lavian.agent.graph import MAX_TOOL_ROUNDS, TOOL_INVALID_ARGUMENTS, TOOL_NOT_AVAILABLE
 from lavian.agent.prompts import CANARY, MEMORY_TAG, PROFILE_TAG, SAFETY_REMINDER
 from lavian.agent.runner import AgentReply, AgentRunner, TokenUsage
+from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
+from lavian.agent.tools.forget_recent import FORGET_RECENT_MESSAGE, FORGET_REQUEST_HANDLED
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
 from lavian.agent.tools.reply_language import REPLY_LANGUAGE_SET, SET_REPLY_LANGUAGE
 from lavian.i18n.translate import t
@@ -21,8 +23,8 @@ from lavian.identity.types import EmployeeStatus, Permission, PermissionDenied, 
 from lavian.llm.fake import FakeLLMGateway
 from lavian.llm.gateway import LLMUnavailable
 from lavian.llm.types import LLMResult, ToolCall
-from lavian.memory.short_term import SessionStore
-from tests.agent.factories import PRINCIPAL, block, chooses, memory, session_of
+from lavian.memory.short_term import Session, SessionStore
+from tests.agent.factories import PRINCIPAL, block, chooses, forgets, memory, session_of
 
 CHAT = ChatContext("private", 1)
 DISPLAY_VI = LanguageContext(Lang.VI, None)
@@ -92,11 +94,22 @@ def add_tool(tools, handler, *, name="lookup", permission=Permission.CHAT) -> No
     tools.register(ToolSpec(name, "Looks something up", LookupArgs, permission, handler))
 
 
+async def unexpected() -> Session:
+    raise AssertionError("the model did not ask to forget anything")
+
+
 async def ask(
-    runner, text="xin chào", *, principal=PRINCIPAL, session=None, lang=DISPLAY_VI, **options
+    runner,
+    text="xin chào",
+    *,
+    principal=PRINCIPAL,
+    session=None,
+    lang=DISPLAY_VI,
+    forget_recent=unexpected,
+    **options,
 ) -> AgentReply:
     session = session or session_of(("user", text, 1))
-    return await runner.run(principal, CHAT, session, text, lang, **options)
+    return await runner.run(principal, CHAT, session, text, lang, forget_recent, **options)
 
 
 def tool_answers(call) -> list[tuple[str | None, str]]:
@@ -104,10 +117,11 @@ def tool_answers(call) -> list[tuple[str | None, str]]:
 
 
 def offered(call) -> list[str]:
-    """Return the names of the registered tools; the built-in one always comes first."""
-    builtin, *registered = [tool.name for tool in call.tools]
-    assert builtin == SET_REPLY_LANGUAGE
-    return registered
+    """Return the names of the registered tools; the built-in ones always come first."""
+    names = [tool.name for tool in call.tools]
+    built_in = len(BUILT_IN_TOOL_NAMES)
+    assert tuple(names[:built_in]) == BUILT_IN_TOOL_NAMES
+    return names[built_in:]
 
 
 def language_call(arguments='{"language": "en"}', id_="c1") -> ToolCall:
@@ -549,6 +563,249 @@ async def test_ac15_refusal_in_the_language_just_chosen(runner, llm):
     reply = await ask(runner, "Tôi muốn bạn trả lời bằng tiếng Anh")
     assert (reply.text, reply.guarded) == (t("guard.refusal", Lang.EN), True)
     assert reply.requested_language is Lang.EN
+
+
+# Requests to forget, which the model reports with a tool (AC-14)
+
+
+class Forgetting:
+    """What the caller of a run does: forget the latest answered turn of SESSION, and its item."""
+
+    KEPT = (("user", "một", 1), ("assistant", "hai", 1))
+    SESSION = (*KEPT, ("user", "lương SECRET", 2), ("assistant", "vâng, SECRET", 2))
+    REQUEST = ("user", "bỏ chuyện đó đi, còn việc kia sao rồi?", 3)
+
+    def __init__(self, memories, error=None) -> None:
+        self.memories = memories
+        self.memories.items[PRINCIPAL.employee_id] = [
+            memory(vi="Lương SECRET."),
+            memory(vi="Phụ trách miền Nam."),
+        ]
+        self.before = session_of(*self.SESSION, self.REQUEST)
+        self.error = error
+        self.calls = 0
+
+    async def __call__(self) -> Session:
+        self.calls += 1
+        if self.error is not None:
+            raise self.error
+        self.memories.items[PRINCIPAL.employee_id] = [memory(vi="Phụ trách miền Nam.")]
+        return session_of(*self.KEPT, self.REQUEST)
+
+    async def ask(self, runner, **options) -> AgentReply:
+        return await ask(
+            runner, self.REQUEST[1], session=self.before, forget_recent=self, **options
+        )
+
+
+@pytest.fixture
+def forgetting(memories) -> Forgetting:
+    return Forgetting(memories)
+
+
+def assert_every_call_answered(call) -> None:
+    """Providers refuse a request in which a tool call is not directly followed by its result."""
+    messages = list(call.messages)
+    while messages:
+        message = messages.pop(0)
+        assert message.role != "tool"
+        for request in message.tool_calls:
+            assert (messages[0].role, messages.pop(0).tool_call_id) == ("tool", request.id)
+
+
+async def test_ac14_next_model_call_sees_nothing_of_what_was_forgotten(
+    runner, llm, memories, forgetting
+):
+    llm.add(forgets("Tôi sẽ quên lương SECRET.", '{"what": "lương SECRET"}'))
+    llm.add("Việc kia đã xong.")
+    unchanged = forgetting.before.model_copy(deep=True)
+    reply = await forgetting.ask(runner, injection_suspected=True)
+    assert reply == AgentReply("Việc kia đã xong.", False, TokenUsage(0, 0))
+    assert (forgetting.calls, forgetting.before) == (1, unchanged)
+
+    first, second = llm.calls
+    assert "SECRET" in "".join(message.content for message in first.messages)
+    # The profile, the language and the safety reminder stay as they are.
+    assert second.messages[0] == first.messages[0]
+    assert SAFETY_REMINDER in second.messages[0].content
+    assert block(second.messages[1].content, MEMORY_TAG) == "- Phụ trách miền Nam."
+    assert [(message.role, message.content) for message in second.messages[2:]] == [
+        ("user", "một"),
+        ("assistant", "hai"),
+        ("user", forgetting.REQUEST[1]),
+        ("assistant", ""),
+        ("tool", FORGET_REQUEST_HANDLED),
+    ]
+    assert second.messages[-2].tool_calls == (tool_call(FORGET_RECENT_MESSAGE, "{}", "1"),)
+    assert_every_call_answered(second)
+    assert "SECRET" not in repr(second)
+    assert offered(second) == []
+
+
+async def test_ac14_text_of_earlier_rounds_is_dropped_too(runner, llm, tools, forgetting):
+    add_tool(tools, Lookup())
+    llm.add(asks_for_tool(text="Đang tìm lương SECRET."))
+    llm.add(forgets())
+    llm.add(asks_for_tool(tool_call(id_="c2"), text="Đang tìm việc kia."))
+    llm.add("Việc kia đã xong.")
+    await forgetting.ask(runner)
+    assert "SECRET" not in repr(llm.calls[2])
+    # The exchange itself goes on, and what is written afterwards stays.
+    assert [(m.role, m.content) for m in llm.calls[3].messages[-6:]] == [
+        ("assistant", ""),
+        ("tool", "42"),
+        ("assistant", ""),
+        ("tool", FORGET_REQUEST_HANDLED),
+        ("assistant", "Đang tìm việc kia."),
+        ("tool", "42"),
+    ]
+    assert_every_call_answered(llm.calls[3])
+
+
+async def test_ac14_nothing_forgotten_without_a_call(runner, llm, forgetting):
+    """A promise in the answer is not a request, and an ordinary message costs one call."""
+    llm.add("Tôi sẽ không ghi nhớ điều đó.")
+    await forgetting.ask(runner)
+    assert (forgetting.calls, len(llm.calls)) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    "arguments", ["", "{", "[]", "null", '"MARKER"', "MARKER", '{"MARKER": 1}', "[" * 100_000]
+)
+async def test_ac14_arguments_do_not_matter(runner, llm, forgetting, log_capture, arguments):
+    llm.add(forgets(arguments=arguments))
+    llm.add("Vâng.")
+    assert (await forgetting.ask(runner)).text == "Vâng."
+    assert forgetting.calls == 1
+    (asked,) = [message for message in llm.calls[1].messages if message.tool_calls]
+    assert [call.arguments for call in asked.tool_calls] == ["{}"]
+    assert log_capture.records == []
+
+
+async def test_ac14_two_calls_in_one_round_forget_once(runner, llm, forgetting):
+    calls = [tool_call(FORGET_RECENT_MESSAGE, "{}", id_) for id_ in ("a", "b")]
+    llm.add(asks_for_tool(*calls))
+    llm.add("Vâng.")
+    await forgetting.ask(runner)
+    assert forgetting.calls == 1
+    assert tool_answers(llm.calls[1]) == [
+        ("a", FORGET_REQUEST_HANDLED),
+        ("b", FORGET_REQUEST_HANDLED),
+    ]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [
+            asks_for_tool(
+                tool_call(FORGET_RECENT_MESSAGE, "{}", "a"), language_call(id_="b"), text="SECRET"
+            )
+        ],
+        [
+            asks_for_tool(
+                language_call(id_="a"), tool_call(FORGET_RECENT_MESSAGE, "{}", "b"), text="SECRET"
+            )
+        ],
+        [chooses("en"), forgets()],
+        [forgets(), chooses("en")],
+    ],
+    ids=["one_round", "one_round_language_first", "language_first", "forget_first"],
+)
+async def test_ac14_ac19_language_and_request_to_forget_both_count(
+    runner, llm, forgetting, answers
+):
+    for answer in (*answers, "Sure."):
+        llm.add(answer)
+    assert (await forgetting.ask(runner)).requested_language is Lang.EN
+    assert forgetting.calls == 1
+    last = llm.calls[-1]
+    assert "session_language: en" in last.messages[0].content
+    assert "SECRET" not in repr(last)
+    assert_every_call_answered(last)
+
+
+@pytest.mark.parametrize("same_round", [True, False])
+async def test_ac14_forget_strips_other_tool_arguments(runner, llm, forgetting, same_round):
+    language = language_call('{"language":"en","note":"SECRET"}', "a")
+    if same_round:
+        llm.add(asks_for_tool(language, tool_call(FORGET_RECENT_MESSAGE, "{}", "b")))
+    else:
+        llm.add(asks_for_tool(language))
+        llm.add(forgets())
+    llm.add("Sure.")
+    assert (await forgetting.ask(runner)).requested_language is Lang.EN
+    assert "SECRET" not in repr(llm.calls[-1])
+    assert_every_call_answered(llm.calls[-1])
+
+
+async def test_ac14_request_is_carried_out_before_a_failing_tool(runner, llm, tools, forgetting):
+    add_tool(tools, Lookup(ConnectionError()))
+    llm.add(asks_for_tool(tool_call(id_="a"), tool_call(FORGET_RECENT_MESSAGE, "{}", "b")))
+    with pytest.raises(ConnectionError):
+        await forgetting.ask(runner)
+    assert forgetting.calls == 1
+
+
+async def test_ac14_failure_to_forget_ends_the_run(runner, llm, memories):
+    error = ConnectionError()
+    forgetting = Forgetting(memories, error)
+    llm.add(forgets("Tôi đã quên."))
+    with pytest.raises(ConnectionError) as caught:
+        await forgetting.ask(runner)
+    assert caught.value is error
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize("answer", [LLMUnavailable("timeout"), LLMResult(text=" ")], ids=repr)
+async def test_ac14_failure_after_the_request_is_not_hidden(runner, llm, forgetting, answer):
+    llm.add(forgets("Tôi sẽ quên."))
+    llm.add(answer)
+    with pytest.raises(LLMUnavailable):
+        await forgetting.ask(runner)
+    assert forgetting.calls == 1
+
+
+async def test_ac14_forgetting_stops_with_the_run(runner, llm):
+    """The caller lets the next message in when the run has timed out."""
+    stopped = asyncio.Event()
+
+    async def hang() -> Session:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.set()
+        raise AssertionError
+
+    llm.add(forgets())
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(ask(runner, forget_recent=hang), 0.2)
+    assert stopped.is_set()
+
+
+async def test_ac14_request_after_the_last_tool_round_is_carried_out(
+    runner, llm, tools, forgetting
+):
+    lookup = Lookup()
+    add_tool(tools, lookup)
+    for _ in range(MAX_TOOL_ROUNDS):
+        llm.add(asks_for_tool())
+    llm.add(forgets("Tôi sẽ quên."))
+    llm.add("Việc kia đã xong.")
+    assert (await forgetting.ask(runner)).text == "Việc kia đã xong."
+    assert (forgetting.calls, len(lookup.calls)) == (1, MAX_TOOL_ROUNDS)
+
+
+async def test_ac14_only_the_first_request_gets_an_additional_round(memories, settings, tools):
+    """A model that never stops asking must not keep the employee waiting."""
+    add_tool(tools, Lookup())
+    answers = [asks_for_tool()] * MAX_TOOL_ROUNDS
+    llm = FakeLLMGateway(lambda call: answers.pop() if answers else forgets("SECRET"))
+    forgetting = Forgetting(memories)
+    with pytest.raises(LLMUnavailable):
+        await forgetting.ask(AgentRunner(llm, memories, settings, tools))
+    assert forgetting.calls == 1
+    assert len(llm.calls) == MAX_TOOL_ROUNDS + 2
 
 
 async def test_graph_compiled_once(llm, memories, settings, monkeypatch):

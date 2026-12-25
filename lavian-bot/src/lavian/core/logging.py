@@ -45,6 +45,7 @@ ALLOWED_LOG_FIELDS: Final = frozenset(
         "lang_source",
         "session_lang_set",
         "injection_suspected",
+        "forget_detected_by",
         "key",
         "latency_ms",
         "first_action_ms",

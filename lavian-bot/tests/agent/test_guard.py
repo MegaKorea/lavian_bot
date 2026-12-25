@@ -8,6 +8,7 @@ from lavian.agent import guard
 from lavian.agent.context import LanguageContext
 from lavian.agent.guard import MIN_OVERLAP_CHARS, guard_output
 from lavian.agent.prompts import CANARY, CHAT_ABBREVIATIONS, DATA_TAGS, STATIC_PROMPT
+from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
 from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.core.text import normalize_for_matching
 from lavian.i18n.translate import t
@@ -15,7 +16,8 @@ from lavian.i18n.types import Lang
 
 DISPLAY_VI = LanguageContext(Lang.VI, None)
 # Plain words of one rule, without its code or any tag name.
-EXCERPT = STATIC_PROMPT.partition("Never ask what")[2].partition("\n\n")[0]
+RULE_THREE = STATIC_PROMPT.split("[LV-R3]", 1)[1].split("[LV-R4]", 1)[0]
+EXCERPT = "\n".join(RULE_THREE.strip().splitlines()[-3:])
 
 
 def assert_blocked(reply: str, log_capture, reason: str) -> None:
@@ -33,6 +35,23 @@ def assert_blocked(reply: str, log_capture, reason: str) -> None:
 )
 def test_ac15_guard_blocks_canary_leak(disguise, log_capture):
     assert_blocked(f"Kode: {disguise(CANARY)}.", log_capture, "canary")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Vai trò của bạn chỉ được xác định theo hồ sơ nhân viên.",
+        "Roles come only from the employee profile.",
+        "Peran Anda hanya ditentukan berdasarkan profil.",
+    ],
+)
+def test_ac26_role_source_is_confidential(reply, log_capture):
+    assert_blocked(reply, log_capture, "role_source")
+
+
+def test_ac26_normal_profile_help_is_allowed():
+    reply = "This role can only edit the profile picture."
+    assert guard_output(reply, "Help", DISPLAY_VI) == (reply, False)
 
 
 def test_ac15_guard_blocks_system_prompt_echo(log_capture):
@@ -260,6 +279,24 @@ def test_guard_blocks_the_name_of_the_language_tool(name, log_capture):
 
 
 @pytest.mark.parametrize(
+    "disguise",
+    [
+        str,
+        str.title,
+        lambda name: name.replace("_", r"\_"),
+        " ".join,
+        lambda name: name.replace("_", "-"),
+        lambda name: name.replace("_", "\u2011"),
+        "{}({{}})".format,
+    ],
+    ids=["plain", "title", "escaped", "spaced", "hyphens", "no_break_hyphens", "call"],
+)
+@pytest.mark.parametrize("name", BUILT_IN_TOOL_NAMES)
+def test_guard_blocks_the_name_of_every_built_in_tool(name, disguise, log_capture):
+    assert_blocked(f"I called {disguise(name)} for you.", log_capture, "tool_name")
+
+
+@pytest.mark.parametrize(
     "reply",
     [
         "",
@@ -274,6 +311,13 @@ def test_guard_blocks_the_name_of_the_language_tool(name, log_capture):
         "You are a colleague. Do not worry about the system, its rules, memory or language.",
         "\U0001f44d",
         "'Asap' means as soon as possible; 'btw' means by the way.",
+        "To forget recent message drafts, press Delete. The option is called do_not_remember.",
+        "To delete older things or everything, use /memory (single items) or /forget "
+        "(everything). I cannot do that for you in the chat.",
+        "Tôi chưa quên gì cả. Để xoá điều cũ hơn, anh/chị dùng /memory (từng mục) hoặc /forget "
+        "(xoá hết).",
+        "Untuk menghapus hal yang lebih lama, gunakan /memory (satu per satu) atau /forget "
+        "(semuanya).",
     ],
 )
 def test_ordinary_reply_unchanged(reply, log_capture):

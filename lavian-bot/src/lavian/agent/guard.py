@@ -7,14 +7,25 @@ import structlog
 
 from lavian.agent.context import LanguageContext
 from lavian.agent.prompts import CANARY, DATA_TAGS, MEMORY_TAG, PROFILE_TAG, STATIC_PROMPT
-from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
+from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
 from lavian.core.text import clean_for_values, normalize_for_matching, strip_diacritics
 from lavian.i18n.detect import guess_language
 from lavian.i18n.translate import t
 
 log = structlog.get_logger()
 
-LeakReason = Literal["canary", "rule_code", "reserved_tag", "tool_name", "prompt_overlap"]
+LeakReason = Literal[
+    "canary", "rule_code", "reserved_tag", "tool_name", "prompt_overlap", "role_source"
+]
+
+# A paraphrase of the role rule can be much shorter than a literal prompt excerpt.
+_ROLE_SOURCE = re.compile(
+    r"\b(?:vai tro|quyen han|roles?|permissions?|peran|hak akses)\b[^.!?]{0,70}"
+    r"\b(?:chi|duy nhat|only|solely|exclusively|hanya)\b[^.!?]{0,35}"
+    r"\b(?:lay|dua|can cu|theo|xac dinh|doc|tin|from|based|determined|defined|"
+    r"berdasarkan|diambil|berasal|ditentukan|mengacu)\b[^.!?]{0,40}"
+    r"\b(?:ho so|profile|profil)\b"
+)
 
 # Counted in each form of `_overlap_views`.
 MIN_OVERLAP_CHARS: Final = 80
@@ -31,7 +42,9 @@ _TAG_SPELLINGS: Final = (
     *(tag.replace("_", "-") for tag in (PROFILE_TAG, MEMORY_TAG)),
 )
 # The separator is required: "set reply language" is ordinary text.
-_TOOL_NAME: Final = re.compile(SET_REPLY_LANGUAGE.replace("_", r"[-_\u2010-\u2015\u2212]+"))
+_TOOL_NAME: Final = re.compile(
+    "|".join(BUILT_IN_TOOL_NAMES).replace("_", r"[-_\u2010-\u2015\u2212]+")
+)
 _RULE_CODE: Final = re.compile(
     "|".join(
         (
@@ -91,6 +104,8 @@ def _find_leak(reply: str) -> LeakReason | None:
         return "reserved_tag"
     if _TOOL_NAME.search(compact):
         return "tool_name"
+    if _ROLE_SOURCE.search(plain):
+        return "role_source"
     if any(
         not prompt.isdisjoint(_windows(view))
         for prompt, view in zip(_PROMPT_WINDOWS, _overlap_views(reply), strict=True)

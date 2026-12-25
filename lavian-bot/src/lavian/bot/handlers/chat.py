@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 import structlog
@@ -30,9 +30,10 @@ from lavian.core.injection import looks_like_injection
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
+from lavian.memory.long_term.forget import turns_to_forget
 from lavian.memory.long_term.sensitive import contains_sensitive, is_do_not_remember
 from lavian.memory.long_term.snapshots import DeletionMark
-from lavian.memory.short_term import TurnRef
+from lavian.memory.short_term import Session, TurnRef
 
 ORDER = 20
 
@@ -46,6 +47,10 @@ APOLOGY_SHARE_OF_LOCK: Final = 1 / 12
 ENQUEUE_TIMEOUT_SECONDS: Final = 5
 
 log = structlog.get_logger()
+
+# Who recognised that a message asks to forget what came before it. "model" means that the
+# patterns missed it.
+_ForgetDetector = Literal["pattern", "model"]
 
 
 @dataclass(slots=True)
@@ -63,12 +68,22 @@ class _Turn:
     deletion_mark: DeletionMark
     # Sent if the processing fails before the answer is being sent.
     apology: str
-    # What a "don't remember this" message is told about the turn before it.
+    forget_detected_by: _ForgetDetector | None = None
+    # What a "don't remember this" message is told about the turns before it.
     forget_notice: str | None = None
+    # The session without those turns, once the request has been carried out.
+    session_left: Session | None = None
     # Set before sending: from then on a part of the answer may have been delivered.
     answering: bool = False
     # The stored snapshot that the worker is to be told about.
     extraction: tuple[UUID, int] | None = None
+
+    def note_forget_request(self, detected_by: _ForgetDetector) -> None:
+        """Note who recognised it first. Later calls change nothing, so an ACK stays one."""
+        if self.forget_detected_by is None:
+            self.forget_detected_by = detected_by
+            # Until the forgetter reports success, nothing may claim that it did.
+            self.forget_notice = MSG_DONT_REMEMBER_RETRY
 
 
 class ChatHandler:
@@ -129,10 +144,8 @@ class ChatHandler:
 
     async def _answer(self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn) -> None:
         services, employee_id, text = self._services, turn.employee_id, turn.text
-        do_not_remember = is_do_not_remember(text)
-        if do_not_remember:
-            # Until the forgetter reports success, nothing may claim that it did.
-            turn.forget_notice = MSG_DONT_REMEMBER_RETRY
+        if is_do_not_remember(text):
+            turn.note_forget_request("pattern")
         decision = await services.rate_limiter.hit(employee_id, "day")
         if not decision.allowed:
             await self._refuse(context, turn, decision)
@@ -140,21 +153,13 @@ class ChatHandler:
 
         # Before anything that can fail for long, so that the message is not lost (AC-17).
         message_id = turn.message.message_id
-        session = await services.sessions.append(employee_id, "user", text, message_id=message_id)
-        session_id, number = session.session_id, session.turn
-        if do_not_remember:
-            # Directly after the message was stored: after a failure in between, the next request
-            # would be about this message and nobody would know what was not forgotten.
-            await self._forget_previous(
-                turn, session.previous, uncertain=session.previous_uncertain
-            )
-            # A message sent before `/new` must not see the conversation that began after it.
-            if not session.superseded:
-                session = await services.sessions.load(employee_id)
+        opened = await services.sessions.append(employee_id, "user", text, message_id=message_id)
+        if turn.forget_detected_by is not None:
+            # Directly after the message was stored: no failure in between may lose the request.
+            await self._forget_recent(turn, opened)
         injection_suspected = looks_like_injection(text)
         remember = not (
-            do_not_remember
-            or injection_suspected
+            injection_suspected
             or turn.message.forward_origin is not None
             or contains_sensitive(text)
         )
@@ -165,15 +170,7 @@ class ChatHandler:
                 turn.principal.telegram_user_id, fresh=True
             )
 
-        async with asyncio.timeout(services.settings.llm_timeout_seconds):
-            reply = await services.agent_runner.run(
-                turn.principal,
-                ChatContext("private", turn.message.chat_id),
-                session,
-                text,
-                LanguageContext(display=turn.lang, session=session.reply_language),
-                injection_suspected=injection_suspected,
-            )
+        reply = await self._ask_agent(turn, opened, injection_suspected=injection_suspected)
         greeting = (
             None if turn.principal.welcomed else welcome_text(turn.principal.full_name, turn.lang)
         )
@@ -200,23 +197,50 @@ class ChatHandler:
         )
         # The snapshot is stored under the lock: a "don't remember this" right after this message
         # must find it.
-        if remember:
+        if remember and turn.forget_detected_by is None:
             stored = await self._after_reply(
                 turn,
                 "snapshot",
                 services.snapshots.put(
-                    employee_id, session_id, number, text, reply.text, begun=turn.deletion_mark
+                    employee_id,
+                    opened.session_id,
+                    opened.turn,
+                    text,
+                    reply.text,
+                    begun=turn.deletion_mark,
                 ),
             )
             if stored:
-                turn.extraction = (session_id, number)
+                turn.extraction = (opened.session_id, opened.turn)
             elif stored is False:
                 log.info("chat.not_remembered", employee_id=employee_id, reason="deletion")
+
+    async def _ask_agent(
+        self, turn: _Turn, opened: Session, *, injection_suspected: bool
+    ) -> AgentReply:
+        """Let the model answer; it may recognise a request to forget that the patterns missed."""
+        services = self._services
+
+        async def forget_recent() -> Session:
+            turn.note_forget_request("model")
+            return await self._forget_recent(turn, opened)
+
+        session = turn.session_left or opened
+        async with asyncio.timeout(services.settings.llm_timeout_seconds):
+            return await services.agent_runner.run(
+                turn.principal,
+                ChatContext("private", turn.message.chat_id),
+                session,
+                turn.text,
+                LanguageContext(display=turn.lang, session=session.reply_language),
+                forget_recent,
+                injection_suspected=injection_suspected,
+            )
 
     async def _refuse(
         self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn, decision: RateDecision
     ) -> None:
-        """Tell that the daily quota is used up, but still forget the previous turn if asked to."""
+        """Tell that the daily quota is used up, but still carry out a request to forget."""
         notice = ""
         if decision.should_notify:
             notice = t(
@@ -228,31 +252,48 @@ class ChatHandler:
             )
         # The notice is not repeated today, so it must also be sent if forgetting fails.
         turn.apology = notice
-        if turn.forget_notice is not None:
+        if turn.forget_detected_by is not None:
             # The refused message opens no turn, so the latest one is the one before it.
-            previous = await self._services.sessions.last_turn(turn.employee_id)
-            await self._forget_previous(turn, previous)
+            sessions = self._services.sessions
+            previous = await sessions.last_turn(turn.employee_id)
+            await self._forget(turn, await sessions.load(turn.employee_id), previous)
         turn.answering = True
         # Without any text nothing is sent.
         await self._send(context, turn, notice)
 
-    async def _forget_previous(
-        self, turn: _Turn, previous: TurnRef | None, *, uncertain: bool = False
+    async def _forget_recent(self, turn: _Turn, opened: Session) -> Session:
+        """Forget what came right before this message, only once; return the session that is left.
+
+        ``opened`` is the session as this message was added to it.
+        """
+        if turn.session_left is None:
+            await self._forget(turn, opened, opened.previous, uncertain=opened.previous_uncertain)
+            # A message sent before `/new` must not see the conversation that began after it.
+            turn.session_left = (
+                opened
+                if opened.superseded
+                else await self._services.sessions.load(turn.employee_id)
+            )
+        return turn.session_left
+
+    async def _forget(
+        self, turn: _Turn, session: Session, previous: TurnRef | None, *, uncertain: bool = False
     ) -> None:
-        services = self._services
+        """Forget what a request right after the turn ``previous`` is about."""
+        services, forgotten = self._services, turns_to_forget(session, previous)
         try:
-            outcome = await services.previous_turn_forgetter.forget(turn.employee_id, previous)
+            outcome = await services.previous_turn_forgetter.forget(turn.employee_id, forgotten)
         except Exception:
-            # Perhaps the turn is still in the session, where the agent would see it next time.
-            if previous is not None:
-                try:
-                    await services.sessions.remove_turn(turn.employee_id, *previous)
-                except Exception as exc:
-                    log.warning(
-                        "chat.previous_turn_kept",
-                        employee_id=turn.employee_id,
-                        error_type=type(exc).__name__,
-                    )
+            # Perhaps the turns are still in the session, where the agent would see them next time.
+            try:
+                for reference in forgotten:
+                    await services.sessions.remove_turn(turn.employee_id, *reference)
+            except Exception as exc:
+                log.warning(
+                    "chat.previous_turn_kept",
+                    employee_id=turn.employee_id,
+                    error_type=type(exc).__name__,
+                )
             raise
         if outcome == "ack" and not uncertain:
             turn.forget_notice = MSG_DONT_REMEMBER_ACK
@@ -305,6 +346,7 @@ class ChatHandler:
             lang=turn.lang,
             session_lang_set=reply.requested_language is not None,
             injection_suspected=injection_suspected,
+            forget_detected_by=turn.forget_detected_by,
         )
 
 

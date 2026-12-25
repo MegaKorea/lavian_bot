@@ -1,5 +1,5 @@
 import asyncio
-import time
+from unittest.mock import patch
 
 import pytest
 
@@ -46,13 +46,14 @@ async def test_records_a_copy_of_the_arguments() -> None:
 async def test_ac17_raises_scripted_error_after_delay() -> None:
     fake = FakeLLMGateway()
     fake.add(LLMUnavailable("rate_limited"), delay=0.05)
-    started = time.perf_counter()
-
-    with pytest.raises(LLMUnavailable) as caught:
+    with (
+        patch("lavian.llm.fake.asyncio.sleep") as sleep,
+        pytest.raises(LLMUnavailable) as caught,
+    ):
         await fake.complete(HELLO, purpose="chat")
 
+    sleep.assert_awaited_once_with(0.05)
     assert caught.value.kind == "rate_limited"
-    assert time.perf_counter() - started >= 0.04
 
 
 async def test_delayed_reply_can_be_cancelled() -> None:

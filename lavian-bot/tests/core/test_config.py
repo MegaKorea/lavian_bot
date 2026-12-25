@@ -38,6 +38,7 @@ def test_config_loads_defaults_from_env() -> None:
         "llm_api_base": None,
         "llm_timeout_seconds": 30,
         "llm_max_output_tokens": 1024,
+        "llm_disable_thinking": False,
         "llm_temperature": None,
         "llm_memory_temperature": None,
         "rate_limit_per_minute": 10,

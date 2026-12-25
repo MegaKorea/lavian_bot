@@ -6,7 +6,7 @@ import structlog
 from langsmith import tracing_context
 
 from lavian.agent.context import ChatContext, LanguageContext
-from lavian.agent.graph import AgentInput, build_graph
+from lavian.agent.graph import AgentInput, ForgetRecent, build_graph
 from lavian.agent.tools.registry import ToolRegistry
 from lavian.core.config import Settings
 from lavian.i18n.types import Lang
@@ -64,10 +64,14 @@ class AgentRunner:
         session: Session,
         user_text: str,
         lang: LanguageContext,
+        forget_recent: ForgetRecent,
         *,
         injection_suspected: bool = False,
     ) -> AgentReply:
         """Answer the current message, which must already have been appended to ``session``.
+
+        When the model recognises a request to forget, ``forget_recent`` is awaited at once, and
+        the rest of the run sees only the session it returns. Its errors end the run.
 
         Raises `LLMUnavailable` when the model fails or ends without any text, and
         `PermissionDenied` for a principal who may not chat.
@@ -78,6 +82,7 @@ class AgentRunner:
             session=session,
             user_text=user_text,
             lang=lang,
+            forget_recent=forget_recent,
             injection_suspected=injection_suspected,
         )
         # LangGraph sends its state, conversation included, to LangSmith when the environment

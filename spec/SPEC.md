@@ -9,7 +9,7 @@ _Generated 2026-12-24 — do not edit between the markers._
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
-| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 26/30 |
+| [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 30/31 |
 | [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 0/17 |
 
 ### Designs
@@ -31,13 +31,13 @@ _Generated 2026-12-24 — do not edit between the markers._
 | [TASK-001-08](tasks/TASK-001-08.md) | Lõi trích xuất bộ nhớ: snapshot theo lượt, memlock, MemoryExtractor | lavian-bot | M | TASK-001-03, TASK-001-07 | `done` |
 | [TASK-001-09](tasks/TASK-001-09.md) | Agent: system prompt, context builder, output guard | lavian-bot | M | TASK-001-03, TASK-001-04, TASK-001-06, TASK-001-07, TASK-001-20, TASK-001-21 | `done` |
 | [TASK-001-10](tasks/TASK-001-10.md) | Telegram adapter lõi: container, Application, chuỗi gate, văn bản cố định | lavian-bot | M | TASK-001-04, TASK-001-05, TASK-001-06, TASK-001-07, TASK-001-08, TASK-001-21 | `done` |
-| [TASK-001-11](tasks/TASK-001-11.md) | Chat handler: chỉ báo đang soạn, gọi agent, xử lý lỗi/timeout, enqueue trích xuất | lavian-bot | M | TASK-001-09, TASK-001-10, TASK-001-19, TASK-001-20, TASK-001-21, TASK-001-24, TASK-001-25 | `reviewed` |
+| [TASK-001-11](tasks/TASK-001-11.md) | Chat handler: chỉ báo đang soạn, gọi agent, xử lý lỗi/timeout, enqueue trích xuất | lavian-bot | M | TASK-001-09, TASK-001-10, TASK-001-19, TASK-001-20, TASK-001-21, TASK-001-24, TASK-001-25 | `done` |
 | [TASK-001-12](tasks/TASK-001-12.md) | Lệnh bộ nhớ /memory và /forget với inline keyboard | lavian-bot | S | TASK-001-10, TASK-001-21 | `done` |
 | [TASK-001-13](tasks/TASK-001-13.md) | Lệnh quản trị Telegram: /pending /approve /block /unblock /setrole /setdept /setname /whois | lavian-bot | M | TASK-001-06, TASK-001-10, TASK-001-16, TASK-001-21 | `done` |
 | [TASK-001-14](tasks/TASK-001-14.md) | FastAPI webhook ingress và health check | lavian-bot | S | TASK-001-10 | `done` |
 | [TASK-001-15](tasks/TASK-001-15.md) | Bộ kiểm thử nghiệm thu end-to-end (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-11, TASK-001-13, TASK-001-14, TASK-001-16, TASK-001-22 | `done` |
-| [TASK-001-16](tasks/TASK-001-16.md) | Lệnh cơ bản /start /help /new, lệnh không tồn tại và chế độ polling | lavian-bot | S | TASK-001-10, TASK-001-21 | `reviewed` |
-| [TASK-001-17](tasks/TASK-001-17.md) | Bộ LLM eval opt-in với model thật cho các AC phụ thuộc hành vi model | lavian-bot | M | TASK-001-08, TASK-001-11, TASK-001-21, TASK-001-25 | `reviewed` |
+| [TASK-001-16](tasks/TASK-001-16.md) | Lệnh cơ bản /start /help /new, lệnh không tồn tại và chế độ polling | lavian-bot | S | TASK-001-10, TASK-001-21 | `done` |
+| [TASK-001-17](tasks/TASK-001-17.md) | Bộ LLM eval opt-in với model thật cho các AC phụ thuộc hành vi model | lavian-bot | M | TASK-001-08, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 | [TASK-001-18](tasks/TASK-001-18.md) | Bộ kiểm thử nghiệm thu end-to-end cho bộ nhớ dài hạn (FakeLLM, chạy trong CI) | lavian-bot | M | TASK-001-12, TASK-001-15 | `done` |
 | [TASK-001-19](tasks/TASK-001-19.md) | Celery worker: app, task trích xuất/purge, event loop bền mỗi process | lavian-bot | M | TASK-001-08 | `done` |
 | [TASK-001-20](tasks/TASK-001-20.md) | Bộ lọc văn bản đa ngôn ngữ: chuẩn hoá, dữ liệu nhạy cảm, 'đừng nhớ', dấu hiệu prompt injection | lavian-bot | M | TASK-001-01 | `done` |
@@ -51,6 +51,7 @@ _Generated 2026-12-24 — do not edit between the markers._
 | [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `done` |
 | [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 | [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
+| [TASK-001-31](tasks/TASK-001-31.md) | Model nhận ra yêu cầu đừng nhớ, cùng với mẫu hiện có (AC-14, AC-22) | lavian-bot | M | TASK-001-24, TASK-001-27, TASK-001-29, TASK-001-30 | `done` |
 | [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `pending` |
 | [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `implemented` |
 | [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
@@ -79,9 +80,12 @@ _Generated 2026-12-24 — do not edit between the markers._
 | [TEST-001-09](test-plans/TEST-001-09.md) | TASK-001-09 | `ready` |
 | [TEST-001-10](test-plans/TEST-001-10.md) | TASK-001-10 | `ready` |
 | [TEST-001-11](test-plans/TEST-001-11.md) | TASK-001-11 | `ready` |
+| [TEST-001-17](test-plans/TEST-001-17.md) | TASK-001-17 | `ready` |
 | [TEST-001-19](test-plans/TEST-001-19.md) | TASK-001-19 | `ready` |
 | [TEST-001-20](test-plans/TEST-001-20.md) | TASK-001-20 | `ready` |
 | [TEST-001-21](test-plans/TEST-001-21.md) | TASK-001-21 | `ready` |
+| [TEST-001-23](test-plans/TEST-001-23.md) | TASK-001-23 | `ready` |
+| [TEST-001-31](test-plans/TEST-001-31.md) | TASK-001-31 | `ready` |
 
 ### ADRs
 | ID | Title | Status | Date |

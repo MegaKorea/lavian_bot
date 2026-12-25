@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 from pydantic import BaseModel
 
+from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
-from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
 from lavian.identity.types import EmployeeStatus, Permission, Role
 from tests.agent.factories import PRINCIPAL
 
@@ -71,10 +71,11 @@ def test_duplicate_name_rejected(registry):
     assert names(registry, PRINCIPAL) == ["weather"]
 
 
-def test_name_of_the_built_in_tool_rejected(registry):
+@pytest.mark.parametrize("name", BUILT_IN_TOOL_NAMES)
+def test_name_of_a_built_in_tool_rejected(registry, name):
     """The model would be offered two tools with one name, which providers refuse."""
-    with pytest.raises(ValueError, match=SET_REPLY_LANGUAGE):
-        registry.register(spec(SET_REPLY_LANGUAGE))
+    with pytest.raises(ValueError, match=name):
+        registry.register(spec(name))
     assert names(registry, PRINCIPAL) == ["weather"]
 
 

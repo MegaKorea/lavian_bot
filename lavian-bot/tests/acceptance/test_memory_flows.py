@@ -14,13 +14,17 @@ from uuid import uuid4
 import pytest
 
 from lavian.agent.prompts import CANARY, MEMORY_TAG, SAFETY_REMINDER
+from lavian.agent.tools.forget_recent import FORGET_REQUEST_HANDLED
 from lavian.db.engine import create_session_factory, session_scope
 from lavian.i18n.translate import t
 from lavian.i18n.types import LANG_LABELS, Lang
 from lavian.identity.types import EmployeeStatus, Role
+from lavian.llm.gateway import LLMUnavailable
 from lavian.memory.long_term.repository import MemoryRepository
+from lavian.memory.long_term.sensitive import is_do_not_remember
 from lavian.memory.long_term.types import LocalizedText, MemoryCategory, SourceRef
-from tests.bot.test_chat import eventually
+from tests.agent.factories import forgets
+from tests.bot.test_chat import HINT, eventually
 
 pytestmark = pytest.mark.db
 
@@ -249,7 +253,14 @@ async def test_ac13_forget_deletes_everything_after_confirmation(harness, active
     assert len(await stored(harness, employee)) == 2 and len(harness.queue.calls) == 1
 
     message, buttons = await ask()
-    await harness.advance(timedelta(seconds=119))
+    # Refresh the expired identity before the final second. Redis also counts
+    # real time spent waiting on PostgreSQL, so do not advance it twice.
+    await harness.advance(timedelta(seconds=90))
+    started = asyncio.get_running_loop().time()
+    await harness.principal(employee)
+    elapsed = asyncio.get_running_loop().time() - started
+    assert elapsed < 29
+    await harness.advance(timedelta(seconds=29 - elapsed))
     assert await harness.press(employee, buttons[YES], message) == [t("forget.done", VI)]
     assert await harness.run_extractions() == ["expired"]
     assert await harness.say(employee, "/memory") == [memory_list()]
@@ -350,11 +361,13 @@ async def test_ac13_nothing_is_deleted_while_memory_is_busy(harness, active_empl
 # What must not be remembered
 
 
-async def check_previous_turn_is_forgotten(harness, employee, request, lang, *, merged):
+async def check_previous_turn_is_forgotten(
+    harness, employee, request, lang, *, merged, by_model=False
+):
     """Send the request after a turn that created an item or was merged into an older one.
 
     That turn is the second of its session. Items from the second turn of a colleague and of
-    another session of the employee must stay.
+    another session of the employee must stay. ``by_model`` is for a request that the patterns miss.
     """
     colleague = await harness.active_employee()
     elsewhere = versions(harness, "Thích trả lời ngắn")
@@ -375,8 +388,11 @@ async def check_previous_turn_is_forgotten(harness, employee, request, lang, *, 
     second_turn = [item.content.to_json() for item in items if item.source.turn == 2]
     assert second_turn == [unwanted, elsewhere, elsewhere]
 
-    harness.llm.add(f"{harness.marker} Vâng")
     request = f"{harness.marker}. {request}"
+    assert is_do_not_remember(request) is not by_model
+    if by_model:
+        harness.llm.add(forgets(f"{harness.marker} Quên dự án Sao Mai", '{"what": "Sao Mai"}'))
+    harness.llm.add(f"{harness.marker} Vâng")
     assert await harness.say(employee, request) == [
         f"{harness.marker} Vâng\n\n{t('dont_remember_ack', lang)}"
     ]
@@ -384,8 +400,9 @@ async def check_previous_turn_is_forgotten(harness, employee, request, lang, *, 
     expected = [kept, elsewhere] if merged else [older, kept, elsewhere]
     assert await contents(harness, employee) == expected
     assert await contents(harness, colleague) == [elsewhere]
-    assert harness.conversation()[-1] == ("user", request)
-    assert "Sao Mai" not in prompt(harness)
+    exchange = [("assistant", ""), ("tool", FORGET_REQUEST_HANDLED)] if by_model else []
+    assert harness.conversation()[-1 - len(exchange) :] == [("user", request), *exchange]
+    assert "Sao Mai" not in repr(harness.chat_calls[-1])
 
     await harness.say(employee, "/new")
     await harness.say(employee, f"{harness.marker} Tôi làm gì?")
@@ -402,6 +419,36 @@ async def test_ac14_do_not_remember_removes_item_of_previous_turn(harness, activ
 async def test_ac14_do_not_remember_after_update_removes_merged_item(harness, active_employee):
     employee = await active_employee()
     await check_previous_turn_is_forgotten(harness, employee, "Đừng nhớ điều này", VI, merged=True)
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["added", "merged"])
+async def test_ac14_request_that_only_the_model_recognises(harness, active_employee, merged):
+    employee = await active_employee()
+    await check_previous_turn_is_forgotten(
+        harness, employee, HINT, VI, merged=merged, by_model=True
+    )
+
+
+@pytest.mark.parametrize("by_model", [False, True], ids=["pattern", "model"])
+async def test_ac14_request_repeated_after_an_error_of_the_model(
+    harness, active_employee, by_model
+):
+    employee = await active_employee()
+    kept, unwanted = versions(harness, "Miền Nam"), versions(harness, "Dự án Sao Mai")
+    await tell(harness, employee, "Tôi ở miền Nam", add(kept))
+    await tell(harness, employee, "Tôi làm dự án Sao Mai", add(unwanted))
+    harness.llm.add(LLMUnavailable("timeout"))
+    assert await harness.say(employee, f"{harness.marker}. {HINT}") == [t("ai_busy", VI)]
+    assert await contents(harness, employee) == [unwanted, kept]
+
+    if by_model:
+        harness.llm.add(forgets())
+    request = HINT if by_model else "Đừng nhớ điều này"
+    (reply,) = await harness.say(employee, f"{harness.marker}. {request}")
+    assert reply.endswith(t("dont_remember_ack", VI))
+    assert "Sao Mai" not in prompt(harness) and "Tôi ở miền Nam" in prompt(harness)
+    await assert_nothing_to_extract(harness)
+    assert await contents(harness, employee) == [kept]
 
 
 @pytest.mark.parametrize("over_quota", [False, True], ids=["within_quota", "over_quota"])
