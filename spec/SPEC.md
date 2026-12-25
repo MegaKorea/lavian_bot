@@ -4,7 +4,7 @@ Single source of truth for what is planned, in progress and true. The tables bel
 frontmatter of every file in `spec/` by `node scripts/spec.mjs index` (run automatically after each spec edit).
 
 <!-- AUTO-INDEX:START -->
-_Generated 2026-12-24 — do not edit between the markers._
+_Generated 2026-12-25 — do not edit between the markers._
 
 ### Requirements
 | ID | Title | Size | Status | Tasks done |
@@ -53,7 +53,7 @@ _Generated 2026-12-24 — do not edit between the markers._
 | [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
 | [TASK-001-31](tasks/TASK-001-31.md) | Model nhận ra yêu cầu đừng nhớ, cùng với mẫu hiện có (AC-14, AC-22) | lavian-bot | M | TASK-001-24, TASK-001-27, TASK-001-29, TASK-001-30 | `done` |
 | [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `pending` |
-| [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `implemented` |
+| [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `reviewed` |
 | [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
 | [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `pending` |
 | [TASK-002-05](tasks/TASK-002-05.md) | DocumentIngestor: chia đoạn, embedding, hoàn tất và thay bản cũ | lavian-bot | M | TASK-002-03, TASK-002-15, TASK-002-16 | `pending` |
