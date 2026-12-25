@@ -51,7 +51,7 @@ _Generated 2026-12-24 — do not edit between the markers._
 | [TASK-001-28](tasks/TASK-001-28.md) | Worker thử lại khi mất kết nối PostgreSQL hoặc Redis (AC-10) | lavian-bot | S | TASK-001-08, TASK-001-19 | `done` |
 | [TASK-001-29](tasks/TASK-001-29.md) | Model tự nhận ra yêu cầu đổi ngôn ngữ, thay mẫu cứng (AC-19) | lavian-bot | M | TASK-001-09, TASK-001-11, TASK-001-21, TASK-001-25 | `done` |
 | [TASK-001-30](tasks/TASK-001-30.md) | Rà soát cuối REQ-001: sửa các góp ý còn mở không cần Docker | lavian-bot | M | TASK-001-29 | `done` |
-| [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `pending` |
+| [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `implemented` |
 | [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `pending` |
 | [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
 | [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `pending` |

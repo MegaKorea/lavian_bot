@@ -1,5 +1,6 @@
 """Static checks of the repository: packaging, secrets, README, Docker Compose."""
 
+import importlib
 import re
 import subprocess
 import sys
@@ -43,7 +44,7 @@ def test_pyproject() -> None:
     def names(requirements: list[str]) -> set[str]:
         return {re.split(r"[<>=]", requirement)[0] for requirement in requirements}
 
-    # DESIGN-001, "Phụ thuộc (dependency) mới của tier".
+    # The new dependencies listed in DESIGN-001 and DESIGN-002.
     assert names(project["dependencies"]) >= {
         "python-telegram-bot[rate-limiter]",
         "fastapi",
@@ -59,6 +60,10 @@ def test_pyproject() -> None:
         "pydantic-settings",
         "structlog",
         "tzdata",
+        "pypdf",
+        "python-docx",
+        "openpyxl",
+        "defusedxml",
     }
     assert names(config["dependency-groups"]["dev"]) >= {
         "pytest",
@@ -67,7 +72,16 @@ def test_pyproject() -> None:
         "respx",
         "ruff",
         "mypy",
+        "types-openpyxl",
     }
+
+
+def test_document_libraries_are_installed() -> None:
+    # A missing package must fail here, not in the middle of reading a file (DESIGN-002).
+    for name in ("pypdf", "docx", "openpyxl", "defusedxml"):
+        importlib.import_module(name)
+    # Without defusedxml, openpyxl silently parses XML that can exhaust the memory.
+    assert importlib.import_module("openpyxl.xml").DEFUSEDXML is True
 
 
 def test_packages_import_without_side_effects(tmp_path: Path) -> None:
