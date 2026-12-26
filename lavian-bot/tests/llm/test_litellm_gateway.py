@@ -132,7 +132,8 @@ async def test_sends_messages_limits_and_credentials(
     assert call["max_tokens"] == 77
     assert call["api_base"] == "https://llm.test/v1"
     assert call["api_key"] == API_KEY
-    assert 0 < call["timeout"] <= settings.llm_timeout_seconds
+    # Time left is a difference of two floats, which may round up when no time has passed.
+    assert 0 < call["timeout"] <= settings.llm_timeout_seconds + 1e-6
     assert not {"tools", "response_format", "temperature"} & call.keys()
     assert (result.text, result.tool_calls) == ("hi there", ())
     assert (result.prompt_tokens, result.completion_tokens) == (12, 3)
