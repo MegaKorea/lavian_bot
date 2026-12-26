@@ -109,6 +109,10 @@ class Settings(LogSettings):
     memory_extract_timeout_seconds: PositiveInt = 45
     memory_retention_blocked_days: PositiveInt = 90
 
+    # Company documents, all together. A file without pages counts by its length.
+    documents_max_count: PositiveInt = 500
+    documents_max_pages: PositiveInt = 10_000
+
     timezone: str = "Asia/Ho_Chi_Minh"
 
     @field_validator("admin_telegram_ids", mode="before")

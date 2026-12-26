@@ -252,10 +252,10 @@ DocumentAccess.readable(employee_id, document_ids) -> frozenset[int]         # p
 document_labels(documents: Sequence[VisibleDocument], timezone: ZoneInfo) -> dict[int, DocumentLabel]   # title, uploaded_on, show_date, number; chưa có chữ giao diện
 
 # knowledge/service.py — mọi hàm kiểm `actor` là admin đang hoạt động trong chính transaction đó
-DocumentService.get(actor, document_id) -> Document | None                   # màn chi tiết của /docs; kèm việc có bản thay đang chờ
+DocumentService.get(actor, document_id) -> Document | None                   # màn chi tiết của /docs; kèm việc có bản thay đang chờ, và can_retry: còn thử lại được không
 DocumentService.find_by_title(actor, title) -> list[Document]                # mọi trạng thái, mới nhất trước
-DocumentService.create(actor, new: NewDocument, *, replaces: int | None = None) -> Document   # raise DocumentLimitReached
-DocumentService.set_scope(actor, document_id, scope: Scope) -> Document      # áp cả cho bản thay đang chờ
+DocumentService.create(actor, new: NewDocument, *, replaces: int | None = None) -> Document   # raise DocumentLimitReached | DocumentGone (bản cũ không còn) | ReplacementPending (đã có bản thay đang xử lý)
+DocumentService.set_scope(actor, document_id, scope: Scope) -> Document      # áp cả cho bản thay đang chờ; raise DocumentGone
 DocumentService.delete(actor, document_id) -> Deletion | None                # None: không còn; .replacement_deleted
 DocumentService.retry(actor, document_id) -> bool                            # chỉ lỗi hệ thống, ≤ 24 giờ; actor thành người chịu trách nhiệm; raise DocumentLimitReached
 DocumentService.list_all(actor, *, offset, limit) -> tuple[list[Document], int]
@@ -720,3 +720,4 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-24 — khớp với TASK-001-31: quy tắc về dấu nguồn đổi số thành `[LV-R11]`; thêm đề xuất B14 (yêu cầu quên luôn được thực hiện, kể cả khi lượt đã có đoạn văn); khác bản đã duyệt nên chờ người dùng xác nhận trước TASK-002-09
 - 2026-12-24 — sửa theo review vòng 4: hậu quả thật của việc quên nhầm, phương án 2, câu về hai công cụ trong `[LV-R5]`, vòng riêng cho yêu cầu quên, hai ca eval mới
 - 2026-12-24 — người dùng xác nhận B14: vẫn quên, kể cả khi bot nhận ra yêu cầu sau khi đã đọc tài liệu
+- 2026-12-26 — làm rõ khối giao diện theo TASK-002-15, không đổi hành vi: `DocumentGone`, `ReplacementPending`, `Document.can_retry`

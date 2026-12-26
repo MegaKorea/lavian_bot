@@ -61,6 +61,8 @@ def test_config_loads_defaults_from_env() -> None:
         "memory_lock_wait_seconds": 10,
         "memory_extract_timeout_seconds": 45,
         "memory_retention_blocked_days": 90,
+        "documents_max_count": 500,
+        "documents_max_pages": 10_000,
         "timezone": "Asia/Ho_Chi_Minh",
         "log_level": "INFO",
     }
@@ -142,6 +144,8 @@ def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, em
         ("RATE_LIMIT_PER_MINUTE", "-1"),
         ("MAX_MESSAGE_CHARS", "0"),
         ("FIXED_REPLY_THROTTLE_SECONDS", "-1"),
+        ("DOCUMENTS_MAX_COUNT", "0"),
+        ("DOCUMENTS_MAX_PAGES", "0"),
         ("LLM_TEMPERATURE", "abc"),
         ("LLM_TEMPERATURE", "-0.1"),
         ("LLM_TEMPERATURE", "2.1"),
