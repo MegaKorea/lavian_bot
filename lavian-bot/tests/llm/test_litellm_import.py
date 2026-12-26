@@ -1,4 +1,4 @@
-"""Importing the gateway must not let LiteLLM read ``.env`` or go online.
+"""Importing a gateway must not let LiteLLM read ``.env`` or go online.
 
 Each case needs a fresh interpreter: LiteLLM reads its flags only while it is imported.
 """
@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 # Refuses to import LiteLLM unless it is offline, so a regression fails here instead of
 # starting a real download. `python -c` makes LiteLLM look for .env in the working directory.
@@ -21,14 +23,16 @@ class RequireOffline:
         return None
 
 sys.meta_path.insert(0, RequireOffline())
-import lavian.llm.litellm_gateway
+__import__(sys.argv[1])
 assert "litellm" in sys.modules
 names = ("DOTENV_PROBE", "LITELLM_MODE", "LITELLM_OFFLINE_MODE")
 print(json.dumps({name: os.environ.get(name) for name in names}))
 """
 
 
-def import_gateway(cwd: Path, **flags: str) -> dict[str, str | None]:
+def import_gateway(
+    cwd: Path, module: str = "lavian.llm.litellm_gateway", **flags: str
+) -> dict[str, str | None]:
     """Import the gateway next to a ``.env`` file and return the resulting environment."""
     (cwd / ".env").write_text("DOTENV_PROBE=leaked\n", "utf-8")
     inherited = {
@@ -37,7 +41,7 @@ def import_gateway(cwd: Path, **flags: str) -> dict[str, str | None]:
         if not name.startswith("LITELLM_") and name != "DOTENV_PROBE"
     }
     result = subprocess.run(
-        [sys.executable, "-c", PROBE],
+        [sys.executable, "-c", PROBE, module],
         capture_output=True,
         encoding="utf-8",
         cwd=cwd,
@@ -49,8 +53,9 @@ def import_gateway(cwd: Path, **flags: str) -> dict[str, str | None]:
     return environment
 
 
-def test_env_file_is_not_loaded_into_environment(tmp_path: Path) -> None:
-    assert import_gateway(tmp_path) == {
+@pytest.mark.parametrize("module", ["lavian.llm.litellm_gateway", "lavian.llm.embeddings"])
+def test_env_file_is_not_loaded_into_environment(tmp_path: Path, module: str) -> None:
+    assert import_gateway(tmp_path, module) == {
         "DOTENV_PROBE": None,
         "LITELLM_MODE": "PRODUCTION",
         "LITELLM_OFFLINE_MODE": "true",

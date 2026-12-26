@@ -51,9 +51,10 @@ async def test_cloud_invalidation_allows_one_slow_round_trip(fake_redis, monkeyp
 def test_policy(role, status):
     p = Principal(1, 11, status=status, role=role)
     assert PermissionPolicy.allows(p, Permission.CHAT) == (status == Status.ACTIVE)
-    assert PermissionPolicy.allows(p, Permission.MANAGE_EMPLOYEES) == (
-        status == Status.ACTIVE and role == Role.ADMIN
-    )
+    for permission in (Permission.MANAGE_EMPLOYEES, Permission.MANAGE_DOCUMENTS):
+        assert PermissionPolicy.allows(p, permission) == (
+            status == Status.ACTIVE and role == Role.ADMIN
+        )
 
 
 def test_pending_account_from_telegram_cleans_display_name():
@@ -344,6 +345,7 @@ class TestIdentity:
             "set_department",
             "set_full_name",
             "list_pending",
+            "list_departments",
             "list_admins",
             "bootstrap_admins",
             "mark_welcomed",
@@ -357,6 +359,7 @@ class TestIdentity:
         } == allowed
         for method, args in [
             ("list_pending", ()),
+            ("list_departments", ()),
             ("set_role", (22, Role.ADMIN)),
             ("block", (22,)),
             ("unblock", (22,)),
@@ -471,6 +474,16 @@ class TestIdentity:
         assert [a.telegram_user_id for a in accounts] == list(range(100, 150))
         assert accounts[0].display_name == "Name"
         assert accounts[0].requested_at == (await employee(identity, 100)).created_at
+
+    async def test_list_departments_by_name_for_current_admins(self, identity, admin, staff):
+        other_admin = await identity.approve(admin, 33, "B", "Accounting", Role.ADMIN)
+        [accounting, sales] = await identity.list_departments(admin)
+        assert accounting[1] == "Accounting"
+        assert sales == ((await employee(identity)).department_id, "Sales")
+        await identity.set_role(other_admin, 11, Role.DIRECTOR)
+        # `admin` still says administrator, like a profile in the cache.
+        with pytest.raises(PermissionDenied):
+            await identity.list_departments(admin)
 
     async def test_ac29_set_full_name_updates_active_and_blocked(self, identity, admin, staff):
         await identity.set_full_name(admin, 22, "  Trần\tB ")
