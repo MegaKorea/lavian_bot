@@ -80,8 +80,9 @@ class Settings(LogSettings):
     llm_temperature: Temperature | None = None
     llm_memory_temperature: Temperature | None = None
 
-    # Company documents. The key is never taken from `llm_api_key` or from the provider's own
-    # variable. The database stores the model's name with every document, hence its limit.
+    # Company documents. The key is never taken from `llm_api_key`. Providers with credentials of
+    # their own (GigaChat and the cloud platforms) ignore it and read those from the environment.
+    # The database stores the model's name with every document, hence its limit.
     embedding_model: str | None = Field(default=None, max_length=128)
     embedding_api_key: SecretStr | None = None
     embedding_api_base: str | None = None

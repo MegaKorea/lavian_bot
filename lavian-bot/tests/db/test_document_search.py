@@ -12,6 +12,7 @@ from typing import NamedTuple
 import pytest
 from alembic import command
 from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import DBAPIError
 
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.db.models import (
@@ -241,6 +242,32 @@ async def test_the_closest_query_counts(search, employee, new_document):
 
     assert _contents(await search(employee, ["cuti tahunan", "vé tàu"])) == expected
     assert _contents(await search(employee, ["vé tàu", "chuyện gì", "phép năm"])) == expected
+
+
+async def test_text_without_direction_comes_last(search, employee, new_document):
+    # A vector of zeros has no cosine distance: pgvector returns NaN.
+    await new_document("Tài liệu", "...", "vé tàu", "phép")
+    expected = ["phép", "vé tàu", "..."]
+
+    assert _contents(await search(employee, ["phép"])) == expected
+    assert _contents(await search(employee, ["...", "phép"])) == expected
+
+
+@pytest.mark.parametrize("visible", [True, False], ids=["visible", "hidden"])
+async def test_ac21_vector_of_another_length_raises_only_where_it_is_read(
+    search, sessions, departments, employee, new_document, visible
+):
+    await new_document("Nghỉ phép", "phép năm")
+    department = departments.sales if visible else departments.hr
+    other = await new_document("Bảng lương", "phép", department_ids=[department])
+    passages = update(DocumentPassage).where(DocumentPassage.document_id == other)
+    await _change(sessions, passages.values(embedding=[1.0, 0.0]))
+
+    if visible:
+        with pytest.raises(DBAPIError, match="different vector dimensions"):
+            await search(employee, ["phép"])
+    else:
+        assert _contents(await search(employee, ["phép"])) == ["phép năm"]
 
 
 async def test_ac15_forbidden_document_changes_nothing(
