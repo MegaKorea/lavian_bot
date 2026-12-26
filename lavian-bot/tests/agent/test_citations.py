@@ -43,6 +43,27 @@ SOURCE_MARKS = [
     "[S1; S2]",
     "[S1 và S2]",
     "[S1-S2]",
+    "[S1S2]",
+    "[S1, trang 3; S2, trang 5]",
+    "[(S1)]",
+    '["S1"]',
+    "['S1']",
+    "[[S1]]",
+    "[ [S1] ]",
+    "[Nguồn: S1]",
+    "[nguồn S1, S2]",
+    "[Source S1]",
+    "[Sources: S1]",
+    "[Sumber: S1]",
+    "[xem S1]",
+    "[Xem nguồn: [S1",
+    "[see S1]",
+    "[lihat S1]",
+    "\u2045S1\u2046",
+    "\u3018S1\u3019",
+    "\u2772S1\u2773",
+    "\u298bS1\u298c",
+    "[\u04051]",
     "[S1, trang 3]",
     "[S1: Quy định nghỉ phép, trang 3]",
     "[^S1]",
@@ -74,6 +95,7 @@ NOT_FOUND_MARKS = [
     "[NOT\u2013FOUND\uff1avi]",
     "[NOT-\u200bFOUND vi]",
     "\u3010NOT-FOUND:vi\u3011",
+    "[N\u041eT-FOUND:vi]",
     "[NOT-FOUND",
 ]
 WORD_MARKS = [
@@ -88,6 +110,9 @@ WORD_MARKS = [
     "[ASK?]",
     "[ASK, GENERAL]",
     "\uff3bASK\uff3d",
+    "[[ASK]]",
+    "[\u0410S\u039a]",
+    "[G\u0415NER\u0391L]",
     "[\uff21\uff33\uff2b]",
 ]
 EVERY_MARK = SOURCE_MARKS + NOT_FOUND_MARKS + WORD_MARKS
@@ -106,6 +131,10 @@ ORDINARY_TEXT = [
     "[404 Not Found]",
     "[not foundation]",
     'config["general"] và sheet["S1"]',
+    "for c in s2: count[s1[0]] += arr[s1] + dp[0][s1] + f(x)[s1] + a_[ s1 ]",
+    "row[general] - bid[ask]",
+    "[Nguồn: phòng Nhân sự]",
+    "[Xem trang 3]",
     "[GENERAL",
     "[1] [x] row[0]",
     "  giữ  nguyên \n",
@@ -146,7 +175,7 @@ def cite(answer, passages=PASSAGES, *, user_text=QUESTION, lang=VIETNAMESE):
 
 
 def one_source(*passages, lang=Lang.VI) -> str:
-    answer = "".join(f"[S{number}]" for number in range(1, len(passages) + 1))
+    answer = "14" + "".join(f"[S{number}]" for number in range(1, len(passages) + 1))
     (line,) = cite(answer, passages, lang=LanguageContext(Lang.VI, lang)).sources
     return line
 
@@ -184,9 +213,9 @@ def test_language_of_a_not_found_mark(mark, lang):
 @pytest.mark.parametrize("mark", WORD_MARKS, ids=ascii)
 def test_word_marks_are_read(mark):
     marks = read_marks(f"Câu trả lời. {mark}")
-    folded = mark.casefold().replace("\u00ad", "").replace("\uff21\uff33\uff2b", "ask")
-    folded = folded.replace("\uff41\uff53\uff4b", "ask")
-    assert marks == Marks(general="general" in folded, ask="ask" in folded)
+    # Only one of the two words has a "g", and only the other one an "s" in any of its spellings.
+    general, ask = "g" in mark.casefold(), any(char in mark.casefold() for char in "s\uff53")
+    assert marks == Marks(general=general, ask=ask)
 
 
 def test_all_marks_of_an_answer_are_read():
@@ -223,6 +252,17 @@ def test_no_mark_is_left_in_the_text_for_the_employee(mark):
         ("  if x:\n    y [S1]\n    z", "if x:\n    y\n    z"),
         ("[GENERAL]\nA", "A"),
         ("[S1]", ""),
+        ("12 ngày ([S1]).", "12 ngày."),
+        ("12 ngày **[S1]**.", "12 ngày."),
+        ("12 ngày `[S1]`.", "12 ngày."),
+        ("12 ngày [[S1]].", "12 ngày."),
+        ("12 ngày (**[S1][S2]**) và 5", "12 ngày và 5"),
+        ("12 ngày (theo [S1]).", "12 ngày (theo)."),
+        ("**Phép năm** [S1]: 12 ngày", "**Phép năm**: 12 ngày"),
+        ("12 ngày [S1 và S2", "12 ngày"),
+        ("dp[s1] [S1]", "dp[s1]"),
+        ("12 ngày [s1][s2].", "12 ngày."),
+        ("12 ngày[S1][s2].", "12 ngày."),
     ],
 )
 def test_removed_marks_leave_no_gap(answer, expected):
@@ -251,9 +291,18 @@ def test_ac18_document_marks_are_neutralised():
         assert "Theo (" in text and "Mục (" in text, ascii(mark)
 
 
-@pytest.mark.parametrize("text", ["[[S1]1", "[ [ASK]]", "[NOT-FOUND [S1] x]", "[ASK, [S2]]"])
+@pytest.mark.parametrize(
+    "text", ["[[S1]1", "[ [ASK]]", "[NOT-FOUND [S1] x]", "[ASK, [S2]]", "[(S1)[S2]"]
+)
 def test_neutralising_cannot_form_another_mark(text):
     assert read_marks(neutralize_marks(text)) == NO_MARKS
+
+
+@pytest.mark.parametrize(
+    "code", ['a["{}', "a[general {}]", "a[s1 {}]", "a[s1{}", 'a["S1"{}', "]{}", "a[[{}"]
+)
+def test_ac18_text_that_looks_like_code_hides_no_mark(code):
+    assert "[S2]" not in neutralize_marks(code.format("[S2]"))
 
 
 @pytest.mark.parametrize("mark", EVERY_MARK, ids=ascii)
@@ -270,6 +319,21 @@ def test_reader_and_neutraliser_agree_on_any_mix_of_fragments():
     fragments = [
         *("[", "]", "[", "]", "\u3010", "\uff3d", "(", ")", "S", "s1", "S2", "1", "12", " ", "\n"),
         *(",", ":", "-", "NOT", "FOUND", "-FOUND", "GENERAL", "ASK", "vi", "\u200b", "a", '"'),
+        *(
+            "nguồn",
+            "xem",
+            "ask",
+            '["',
+            " và ",
+            "trang",
+            ";",
+            "*",
+            "`",
+            "_",
+            "\u0405",
+            "\u2045",
+            "\u298c",
+        ),
         *("[S1]", "[S2]", "[S3]", "[ASK]", "[NOT-FOUND:vi]", "\u0661", "?", "."),
     ]
     choose = random.Random(17)
@@ -278,6 +342,7 @@ def test_reader_and_neutraliser_agree_on_any_mix_of_fragments():
         text = "".join(choose.choices(fragments, k=choose.randint(1, 12)))
         neutral = neutralize_marks(text)
         assert read_marks(neutral) == NO_MARKS, ascii(text)
+        assert not re.search(r"\[(?:S\d+\b|(?:ASK|GENERAL|NOT-FOUND:vi)\])", neutral), ascii(text)
         assert len(neutral) == len(text)
         assert (neutral == text) == (read_marks(text) == NO_MARKS), ascii(text)
         assert read_marks(remove_marks(text)) == NO_MARKS, ascii(text)
@@ -297,7 +362,8 @@ def test_reader_and_neutraliser_agree_on_any_mix_of_fragments():
     "unit",
     [
         *("[", "[ ", "[S1", "[S1]", "a [S1]\n", "[S1 x", "[S ", "[general ", "general ", "[S1] , "),
-        *("[NOT-", "[3", " ", "1", "- ", "[S1 \n"),
+        *("[NOT-", "[3", " ", "1", "- ", "[S1 \n", "S1", " và S1", "(", "([S1])", "[[", "[ \n"),
+        *("[[S1]]", "[xem ", "[general [", ", S1", " nguồn"),
     ],
 )
 def test_marks_take_linear_time(unit):
@@ -399,6 +465,38 @@ def test_ac8_only_known_passages_become_sources():
     assert cited.cited_ids == (20,)
 
 
+@pytest.mark.parametrize(
+    ("answer", "cited_ids"),
+    [
+        ("5 tỷ [S9, sheet S1].", None),
+        ("5 tỷ [S9: S1].", None),
+        ("5 tỷ [NOT-FOUND:vi, sheet S1].", None),
+        ("5 tỷ [S2, sheet S1].", (20,)),
+        ("5 tỷ [S2 | sheet S1].", (20,)),
+        ("5 tỷ [S3: Quy trình S1, trang 3].", (20,)),
+        ("5 tỷ [S3: Quy trình HR-S1].", (20,)),
+        ("5 tỷ [S2, S1].", (20, 10)),
+        ("5 tỷ [S2 và S1].", (20, 10)),
+        ("5 tỷ [S2 and S1].", (20, 10)),
+        ("5 tỷ [S2 dan S1].", (20, 10)),
+        ("5 tỷ [S2S1].", (20, 10)),
+        ("5 tỷ [S2 S1].", (20, 10)),
+        ("5 tỷ [Nguồn: S2, S1].", (20, 10)),
+        ("5 tỷ [S2, trang 5; S1, trang 2].", (20, 10)),
+        ("5 tỷ [S2, trang 5 và S1, trang 2].", (20, 10)),
+        ("5 tỷ [S2 và S1", (20, 10)),
+    ],
+)
+def test_ac8_number_in_a_description_is_not_a_source(answer, cited_ids):
+    cited = cite(answer)
+    assert (cited and cited.cited_ids) == cited_ids
+
+
+@pytest.mark.parametrize("answer", ["[S1]", "([S1]).", "[S1 Nhân viên được 14 ngày]", "[S1] [S2]"])
+def test_answer_of_marks_only_has_no_sources(answer):
+    assert cite(answer) is None
+
+
 def test_bare_number_next_to_a_source_is_not_a_source():
     assert cite("12 ngày [S1, 3].").cited_ids == (10,)
 
@@ -440,7 +538,8 @@ def test_ac13_one_statement_from_two_documents():
         ("\uff3b\uff11\uff3d", "(\uff11)"),
         ("[\u200b1]", "(\u200b1)"),
         ("[^1]", "(^1)"),
-        ("[[S9]1]", "( 1)"),
+        ("[(3)]", "((3))"),
+        ("[Nguồn 1]", "(Nguồn 1)"),
         ("[Phòng 2]", "[Phòng 2]"),
         ("[Họ tên]", "[Họ tên]"),
     ],
@@ -594,6 +693,10 @@ def test_question_of_the_longest_allowed_length(mark, question_mark):
         ("Anh hỏi \uff11\uff12 ngày? [ASK]", "12 ngày", True),
         ("Anh hỏi \u0661\u0662 ngày? [ASK]", "phép?", False),
         ("[ASK]", "phép?", False),
+        ("Anh hỏi \u24ec ngày? [ASK]", "phép?", False),
+        ("Anh hỏi \u24ec ngày? [ASK]", "\u24ec ngày", True),
+        ("Anh hỏi \u216b ngày? [ASK]", "phép?", False),
+        ("Anh hỏi \u5341\u4e8c ngày? [ASK]", "phép?", False),
     ],
 )
 def test_question_ends_with_a_question_mark_and_adds_no_number(answer, user_text, valid):
