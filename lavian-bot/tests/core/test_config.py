@@ -56,6 +56,8 @@ def test_config_loads_defaults_from_env() -> None:
         "memory_lock_wait_seconds": 10,
         "memory_extract_timeout_seconds": 45,
         "memory_retention_blocked_days": 90,
+        "document_parse_timeout_seconds": 240,
+        "document_parse_memory_mb": 1024,
         "timezone": "Asia/Ho_Chi_Minh",
         "log_level": "INFO",
     }
@@ -130,6 +132,8 @@ def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, em
         ("LLM_TEMPERATURE", "inf"),
         ("LLM_MEMORY_TEMPERATURE", "-0.1"),
         ("LLM_MEMORY_TEMPERATURE", "nan"),
+        ("DOCUMENT_PARSE_TIMEOUT_SECONDS", "0"),
+        ("DOCUMENT_PARSE_MEMORY_MB", "255"),
         ("TIMEZONE", "Not/AZone"),
         ("TIMEZONE", "../etc"),
         ("TIMEZONE", "Asia"),
