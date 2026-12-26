@@ -13,7 +13,7 @@ import respx
 from litellm.types.utils import ModelResponse
 
 from lavian.core.config import Settings
-from lavian.llm import litellm_gateway
+from lavian.llm import litellm_client
 from lavian.llm.gateway import LLMErrorKind, LLMUnavailable
 from lavian.llm.litellm_gateway import LiteLLMGateway
 from lavian.llm.types import ChatMessage, ToolCall, ToolSchema
@@ -59,7 +59,7 @@ def _restore_litellm_flags(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _fast_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(litellm_gateway, "RETRY_DELAY_SECONDS", 0.01)
+    monkeypatch.setattr(litellm_client, "RETRY_DELAY_SECONDS", 0.01)
 
 
 @pytest.fixture
@@ -233,7 +233,7 @@ async def test_ac17_timeout_covers_the_retry(
 async def test_ac17_no_retry_without_time_left(
     settings: Settings, completion: FakeCompletion, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(litellm_gateway, "RETRY_DELAY_SECONDS", 1)
+    monkeypatch.setattr(litellm_client, "RETRY_DELAY_SECONDS", 1)
     completion.outcomes = [provider_error(litellm.RateLimitError)]
     started = time.perf_counter()
 

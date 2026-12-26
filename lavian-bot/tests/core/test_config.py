@@ -21,6 +21,7 @@ SECRETS = [
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_WEBHOOK_SECRET",
     "LLM_API_KEY",
+    "EMBEDDING_API_KEY",
     "DATABASE_URL",
     "REDIS_URL",
     "CELERY_BROKER_URL",
@@ -41,6 +42,10 @@ def test_config_loads_defaults_from_env() -> None:
         "llm_disable_thinking": False,
         "llm_temperature": None,
         "llm_memory_temperature": None,
+        "embedding_model": None,
+        "embedding_api_key": None,
+        "embedding_api_base": None,
+        "embedding_timeout_seconds": 10,
         "rate_limit_per_minute": 10,
         "rate_limit_per_day": 100,
         "start_rate_limit_per_minute": 5,
@@ -100,6 +105,20 @@ def test_optional_temperature(
     assert getattr(get_settings(), name.lower()) == expected
 
 
+@pytest.mark.parametrize(
+    ("model", "enabled"), [(None, False), ("", False), ("  ", False), ("openai/embedding", True)]
+)
+def test_documents_are_enabled_by_the_embedding_model(
+    monkeypatch: pytest.MonkeyPatch, model: str | None, enabled: bool
+) -> None:
+    if model is not None:
+        monkeypatch.setenv("EMBEDDING_MODEL", model)
+    settings = get_settings()
+    assert settings.documents_enabled is enabled
+    # The key of the chat model must not be taken for one of the embedding model.
+    assert (settings.llm_api_key is None, settings.embedding_api_key) == (False, None)
+
+
 @pytest.mark.parametrize("empty", [False, True], ids=["unset", "empty"])
 @pytest.mark.parametrize("name", REQUIRED)
 def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, empty: bool) -> None:
@@ -130,6 +149,8 @@ def test_missing_required_setting(monkeypatch: pytest.MonkeyPatch, name: str, em
         ("LLM_TEMPERATURE", "inf"),
         ("LLM_MEMORY_TEMPERATURE", "-0.1"),
         ("LLM_MEMORY_TEMPERATURE", "nan"),
+        ("EMBEDDING_MODEL", "m" * 129),
+        ("EMBEDDING_TIMEOUT_SECONDS", "0"),
         ("TIMEZONE", "Not/AZone"),
         ("TIMEZONE", "../etc"),
         ("TIMEZONE", "Asia"),
