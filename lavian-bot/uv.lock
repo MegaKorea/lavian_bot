@@ -1005,7 +1005,7 @@ requires-dist = [
     { name = "python-docx", specifier = ">=1.2" },
     { name = "python-telegram-bot", extras = ["rate-limiter"], specifier = ">=21" },
     { name = "redis", specifier = ">=5" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1" },
     { name = "structlog", specifier = ">=24.1" },
     { name = "tzdata" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },

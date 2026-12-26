@@ -1,10 +1,14 @@
-"""Tables of REQ-001 (DESIGN-001, "Data model"). The migrations must create the same schema."""
+"""Tables of REQ-001 and REQ-002 ("Data model" of DESIGN-001 and DESIGN-002).
+
+The migrations must create the same schema.
+"""
 
 from datetime import datetime
 from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -12,11 +16,14 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
+    Text,
+    UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from lavian.core import clock
@@ -41,6 +48,26 @@ class MemoryCategory(StrEnum):
     PREFERENCE = "preference"
     PROJECT = "project"
     OTHER = "other"
+
+
+class DocumentStatus(StrEnum):
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class DocumentScope(StrEnum):
+    COMPANY = "company"
+    DEPARTMENTS = "departments"
+    ROLES = "roles"
+
+
+class DocumentFormat(StrEnum):
+    PDF = "pdf"
+    DOCX = "docx"
+    XLSX = "xlsx"
+    TXT = "txt"
+    MD = "md"
 
 
 def _pg_enum(enum_class: type[StrEnum], name: str) -> Enum:
@@ -133,3 +160,66 @@ Index(
     MemoryItem.employee_id,
     MemoryItem.updated_at.desc(),
 )
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        # A document for "some departments" always names at least one, and likewise for roles.
+        CheckConstraint(
+            "(scope = 'departments') = (cardinality(department_ids) > 0)", name="departments_scope"
+        ),
+        CheckConstraint("(scope = 'roles') = (cardinality(roles) > 0)", name="roles_scope"),
+        # Administrators read every document, so they are never named.
+        CheckConstraint("roles <@ ARRAY['employee', 'manager', 'director']", name="known_roles"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # The name of the uploaded file. Several documents may have the same one.
+    title: Mapped[str] = mapped_column(String(128))
+    file_format: Mapped[DocumentFormat] = mapped_column(_pg_enum(DocumentFormat, "document_format"))
+    scope: Mapped[DocumentScope] = mapped_column(_pg_enum(DocumentScope, "document_scope"))
+    # Not foreign keys: the ID of a department that does not exist matches nobody.
+    department_ids: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default="{}")
+    roles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    status: Mapped[DocumentStatus] = mapped_column(
+        _pg_enum(DocumentStatus, "document_status"), server_default=DocumentStatus.PROCESSING.value
+    )
+    # A `RejectReason`, never the message of an error.
+    failure: Mapped[str | None] = mapped_column(String(32))
+    # The document that this one will replace. It stays readable until this one is ready.
+    replaces_id: Mapped[int | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), unique=True
+    )
+    # Removed once the file has been read (ADR-013).
+    telegram_file_id: Mapped[str | None] = mapped_column(Text)
+    # Who uploaded the file or last retried it, and so receives the report.
+    responsible_id: Mapped[int] = mapped_column(ForeignKey("employees.id"))
+    # The upload date: when the administrator confirmed.
+    created_at: Mapped[datetime] = mapped_column(default=clock.now)
+    # When the worker took the document. Also tells one attempt from another.
+    claimed_at: Mapped[datetime | None]
+    # Pages, sheets or sections, depending on the format.
+    unit_count: Mapped[int | None]
+    # What the document counts for in the limit on the total number of pages.
+    page_units: Mapped[int | None]
+    embedding_model: Mapped[str | None] = mapped_column(String(128))
+
+
+class DocumentPassage(Base):
+    __tablename__ = "document_passages"
+    __table_args__ = (
+        UniqueConstraint("document_id", "ordinal"),
+        CheckConstraint("place_kind IN ('page', 'section', 'sheet', 'quote')", name="place_kind"),
+        CheckConstraint("(place_kind IS NULL) = (place IS NULL)", name="place_with_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    ordinal: Mapped[int]
+    # A `PlaceKind` and its value, such as page "3"; both None for plain text files.
+    place_kind: Mapped[str | None] = mapped_column(String(8))
+    place: Mapped[str | None] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)
+    # Without a fixed number of dimensions, which depends on the embedding model (ADR-011).
+    embedding: Mapped[list[float]] = mapped_column(VECTOR())

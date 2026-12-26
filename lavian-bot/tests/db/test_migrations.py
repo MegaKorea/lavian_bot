@@ -10,7 +10,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, text
+from sqlalchemy import CheckConstraint, Connection, Constraint, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from lavian.db.engine import DatabaseSettings, create_engine
@@ -18,7 +18,15 @@ from lavian.db.models import Base
 from tests.db.conftest import ALEMBIC_INI
 
 TABLES = set(Base.metadata.tables)
-ENUMS = {"ui_language", "employee_role", "employee_status", "memory_category"}
+ENUMS = {
+    "ui_language",
+    "employee_role",
+    "employee_status",
+    "memory_category",
+    "document_status",
+    "document_scope",
+    "document_format",
+}
 VERSION_TABLE = "alembic_version"
 
 
@@ -42,24 +50,46 @@ def test_offline_sql_drops_what_it_creates(monkeypatch: pytest.MonkeyPatch) -> N
     assert dropped - {("TABLE", VERSION_TABLE)} == expected
 
 
-def test_constraint_names_at_head_match_models() -> None:
-    """Later migrations find constraints by the models' names; `compare_metadata` skips CHECKs."""
+def _constraints_at_head() -> dict[str, str]:
+    """Return the SQL of every constraint by the name that it has after all migrations."""
     sql = StringIO()
     command.upgrade(Config(ALEMBIC_INI, output_buffer=sql), "head", sql=True)
-    names = set(
-        re.findall(r"CONSTRAINT (\w+) (?:PRIMARY KEY|UNIQUE|FOREIGN KEY|CHECK)", sql.getvalue())
+    constraints = dict(
+        re.findall(
+            r"CONSTRAINT (\w+) ((?:PRIMARY KEY|UNIQUE|FOREIGN KEY|CHECK).*?),? *$",
+            sql.getvalue(),
+            re.MULTILINE,
+        )
     )
     for old, new in re.findall(r"RENAME CONSTRAINT (\w+) TO (\w+);", sql.getvalue()):
-        names.remove(old)
-        names.add(new)
+        constraints[new] = constraints.pop(old)
+    del constraints[f"{VERSION_TABLE}_pkc"]
+    return constraints
 
-    expected = {
-        constraint.name
-        for table in Base.metadata.tables.values()
-        for constraint in table.constraints
-    }
+
+def _constraints_of_models() -> list[Constraint]:
+    return [
+        constraint for table in Base.metadata.tables.values() for constraint in table.constraints
+    ]
+
+
+def test_constraint_names_at_head_match_models() -> None:
+    """Later migrations find constraints by the models' names; `compare_metadata` skips CHECKs."""
+    expected = {constraint.name for constraint in _constraints_of_models()}
     assert "ck_memory_items_content_languages" in expected
-    assert names - {f"{VERSION_TABLE}_pkc"} == expected
+    assert set(_constraints_at_head()) == expected
+
+
+def test_check_conditions_at_head_match_models() -> None:
+    """`compare_metadata` would not notice a condition changed in one of the two places only."""
+    migrated = {
+        name: sql for name, sql in _constraints_at_head().items() if sql.startswith("CHECK")
+    }
+    assert migrated == {
+        constraint.name: f"CHECK ({constraint.sqltext})"
+        for constraint in _constraints_of_models()
+        if isinstance(constraint, CheckConstraint)
+    }
 
 
 async def _tables_and_enums(database: DatabaseSettings) -> tuple[set[str], set[str]]:

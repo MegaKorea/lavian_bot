@@ -26,13 +26,15 @@ from tests.conftest import LogCapture
 
 log = structlog.get_logger()
 
-# DESIGN-001, "Security notes", "Không log nội dung", point 1.
+# DESIGN-001, "Security notes", "Không log nội dung", point 1. The last line is from DESIGN-002,
+# "Security notes", "Nhật ký (AC-20)".
 DESIGN_FIELD_LIST = """
     timestamp level logger event telegram_user_id employee_id actor_employee_id target_employee_id
     update_type reason purpose model lang lang_source session_lang_set injection_suspected
     forget_detected_by key latency_ms first_action_ms prompt_tokens completion_tokens error_type
     status role guarded added updated deleted dropped_sensitive dropped_instruction task_name
     task_id http_method http_path http_status
+    document_id replaced_document_id scope file_format pages passages searches
 """
 DESIGN_FIELDS = set(DESIGN_FIELD_LIST.split())
 RECORD_FIELDS = {"timestamp", "level", "logger", "event"}
