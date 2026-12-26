@@ -10,7 +10,7 @@ _Generated 2026-12-26 — do not edit between the markers._
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
 | [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 30/31 |
-| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 2/17 |
+| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 4/17 |
 
 ### Designs
 | ID | REQ | Status |
@@ -54,7 +54,7 @@ _Generated 2026-12-26 — do not edit between the markers._
 | [TASK-001-31](tasks/TASK-001-31.md) | Model nhận ra yêu cầu đừng nhớ, cùng với mẫu hiện có (AC-14, AC-22) | lavian-bot | M | TASK-001-24, TASK-001-27, TASK-001-29, TASK-001-30 | `done` |
 | [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `done` |
 | [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `done` |
-| [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
+| [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `done` |
 | [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `pending` |
 | [TASK-002-05](tasks/TASK-002-05.md) | DocumentIngestor: chia đoạn, embedding, hoàn tất và thay bản cũ | lavian-bot | M | TASK-002-03, TASK-002-15, TASK-002-16 | `pending` |
 | [TASK-002-06](tasks/TASK-002-06.md) | Worker tài liệu: hàng đợi riêng, tải từ Telegram, báo kết quả, quét định kỳ | lavian-bot | M | TASK-002-05 | `pending` |
@@ -66,7 +66,7 @@ _Generated 2026-12-26 — do not edit between the markers._
 | [TASK-002-12](tasks/TASK-002-12.md) | Bộ eval tài liệu: câu có đáp án, không có đáp án, ngoài quyền | lavian-bot | M | TASK-002-05, TASK-002-10 | `pending` |
 | [TASK-002-13](tasks/TASK-002-13.md) | Chạy thật: Docker, bot dev, model và embedding thật | lavian-bot | S | TASK-002-11, TASK-002-12 | `pending` |
 | [TASK-002-14](tasks/TASK-002-14.md) | Nhận file trong Telegram: gate, hạn mức riêng, các bước nạp | lavian-bot | M | TASK-002-07 | `pending` |
-| [TASK-002-15](tasks/TASK-002-15.md) | DocumentService: tạo, thay, đổi phạm vi, xoá, thử lại, nhật ký | lavian-bot | M | TASK-002-02 | `pending` |
+| [TASK-002-15](tasks/TASK-002-15.md) | DocumentService: tạo, thay, đổi phạm vi, xoá, thử lại, nhật ký | lavian-bot | M | TASK-002-02 | `done` |
 | [TASK-002-16](tasks/TASK-002-16.md) | Bộ đọc PDF, DOCX, XLSX | lavian-bot | M | TASK-002-01, TASK-002-04 | `pending` |
 | [TASK-002-17](tasks/TASK-002-17.md) | Dấu nguồn: đọc dấu, đánh số, dòng nguồn, khối đoạn văn | lavian-bot | S | TASK-002-02 | `implemented` |
 

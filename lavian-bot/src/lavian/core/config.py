@@ -50,7 +50,7 @@ class LogSettings(BaseSettings):
 
 
 class Settings(LogSettings):
-    """All settings of REQ-001. Field names are the lower-case environment variable names."""
+    """All settings. Field names are the lower-case environment variable names."""
 
     # Telegram. The webhook settings are only needed by `lavian api`.
     telegram_bot_token: SecretStr
@@ -80,6 +80,14 @@ class Settings(LogSettings):
     llm_temperature: Temperature | None = None
     llm_memory_temperature: Temperature | None = None
 
+    # Company documents. The key is never taken from `llm_api_key`. Providers with credentials of
+    # their own (GigaChat and the cloud platforms) ignore it and read those from the environment.
+    # The database stores the model's name with every document, hence its limit.
+    embedding_model: str | None = Field(default=None, max_length=128)
+    embedding_api_key: SecretStr | None = None
+    embedding_api_base: str | None = None
+    embedding_timeout_seconds: PositiveInt = 10
+
     # Limits
     rate_limit_per_minute: PositiveInt = 10
     rate_limit_per_day: PositiveInt = 100
@@ -100,6 +108,10 @@ class Settings(LogSettings):
     memory_lock_wait_seconds: PositiveInt = 10
     memory_extract_timeout_seconds: PositiveInt = 45
     memory_retention_blocked_days: PositiveInt = 90
+
+    # Company documents, all together. A file without pages counts by its length.
+    documents_max_count: PositiveInt = 500
+    documents_max_pages: PositiveInt = 10_000
 
     timezone: str = "Asia/Ho_Chi_Minh"
 
@@ -140,6 +152,11 @@ class Settings(LogSettings):
         except (LookupError, ValueError, OSError):
             raise ValueError("must be an IANA time zone name") from None
         return value
+
+    @property
+    def documents_enabled(self) -> bool:
+        """Whether employees can ask about company documents (REQ-002)."""
+        return bool(self.embedding_model)
 
 
 def _without_inputs(error: ValidationError) -> ValidationError:

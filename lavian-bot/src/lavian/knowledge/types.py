@@ -4,7 +4,7 @@ Names and contents are left out of `repr` so that they cannot reach a log.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from typing import Final
 
@@ -16,6 +16,8 @@ from lavian.identity.types import Role, clean_text
 TITLE_LIMIT: Final = 128
 # Stored like any other name, so it does not follow the language of whoever reads it.
 UNNAMED_TITLE: Final = "Tài liệu"
+# Counted from the last attempt. A document that failed longer ago is removed.
+RETRY_PERIOD: Final = timedelta(hours=24)
 
 
 class RejectReason(StrEnum):
@@ -60,11 +62,43 @@ class Document:
     scope: Scope
     status: DocumentStatus
     failure: RejectReason | None
+    # A system failure within the last `RETRY_PERIOD`. `DocumentService.retry` checks it again.
+    can_retry: bool
     # The document that this one will replace once it is ready.
     replaces_id: int | None
-    # Another document is waiting to replace this one.
+    # Another document, still in process or failed, would replace this one. Deleting this one
+    # deletes it too.
     replacement_pending: bool
     uploaded_at: datetime
+
+
+@dataclass(frozen=True)
+class NewDocument:
+    """What an administrator confirmed. The file stays at Telegram until it is processed."""
+
+    title: str = field(repr=False)
+    file_format: DocumentFormat
+    scope: Scope
+    telegram_file_id: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Deletion:
+    """What was deleted together with a document."""
+
+    replacement_deleted: bool
+
+
+class DocumentLimitReached(Exception):  # noqa: N818
+    """There are already as many documents as `DOCUMENTS_MAX_COUNT` allows."""
+
+
+class DocumentGone(Exception):  # noqa: N818
+    """The document was deleted or replaced in the meantime, or is not in use."""
+
+
+class ReplacementPending(Exception):  # noqa: N818
+    """The document already has a replacement that is being processed."""
 
 
 @dataclass(frozen=True)
