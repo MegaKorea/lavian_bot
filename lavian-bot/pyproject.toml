@@ -20,6 +20,11 @@ dependencies = [
     "pydantic-settings>=2.7",
     "structlog>=24.1",
     "tzdata",
+    "pypdf>=7.4",
+    "python-docx>=1.2",
+    "openpyxl>=3.1",
+    # openpyxl parses XML safely only when this is installed.
+    "defusedxml>=0.7",
 ]
 
 [project.scripts]
@@ -34,6 +39,7 @@ dev = [
     "respx>=0.21",
     "ruff>=0.8",
     "mypy>=1.13",
+    "types-openpyxl",
 ]
 
 [build-system]
