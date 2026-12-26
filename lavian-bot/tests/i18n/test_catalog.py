@@ -4,7 +4,7 @@ import ast
 import re
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from string import Formatter
 from typing import Any
@@ -59,9 +59,14 @@ EXPECTED_KEYS = {
     *("forget.cancelled", "forget.expired", "forget.unfinished"),
     *("new.done", "help.header", "unknown_command"),
     *("lang.prompt", "lang.set", "guard.refusal"),
+    *(f"documents.{name}" for name in ("not_found", "label_date", "label_copy")),
+    *(f"sources.{name}" for name in ("one", "header", "page", "pages")),
+    *(f"sources.{name}" for name in ("section", "sheet", "quote")),
 }
-# Only placeholders and separators, so there is nothing to translate.
-SAME_IN_EVERY_LANGUAGE = {"admin.pending.row"}
+# Only placeholders and separators, or a word that all three languages use.
+SAME_IN_EVERY_LANGUAGE = {"admin.pending.row", "sources.sheet"}
+# English names the month, so that 03/11 cannot be read as a day in March.
+DATE_FORMATS = {"%d/%m/%Y", "%d %b %Y"}
 
 SAMPLE_PARAMS: dict[str, Any] = {
     "telegram_id": 123456789,
@@ -77,6 +82,11 @@ SAMPLE_PARAMS: dict[str, Any] = {
     "name": "Nguyễn Văn An",
     "dept": "Sales",
     "status": "active",
+    "title": "Quy định nghỉ phép",
+    "date": date(2026, 11, 3),
+    "number": 2,
+    "value": "Nghỉ phép năm",
+    "source": "Quy định nghỉ phép 2027, trang 3, 5",
 }
 
 
@@ -85,7 +95,11 @@ def sample(key: str, lang: Lang) -> str:
 
 
 def fields(text: str) -> Counter[tuple[str, str | None]]:
-    return Counter((name, spec) for _, name, spec, _ in Formatter().parse(text) if name is not None)
+    return Counter(
+        (name, "date" if spec in DATE_FORMATS else spec)
+        for _, name, spec, _ in Formatter().parse(text)
+        if name is not None
+    )
 
 
 def words_found(text: str, words: str) -> set[str]:
@@ -202,6 +216,15 @@ def test_ac20_command_descriptions_present_for_all_commands() -> None:
             "employee",
         ),
         ("admin.error.last_admin", "Phải còn ít nhất một quản trị viên."),
+        (
+            "documents.not_found",
+            "Mình không tìm thấy thông tin này trong tài liệu anh/chị được xem. Anh/chị nên hỏi "
+            "quản lý trực tiếp.",
+        ),
+        ("documents.label_date", "Quy định nghỉ phép (nạp ngày 03/11/2026)"),
+        ("documents.label_copy", "Quy định nghỉ phép (nạp ngày 03/11/2026, bản 2)"),
+        ("sources.one", "Nguồn: Quy định nghỉ phép 2027, trang 3, 5."),
+        ("sources.header", "Nguồn:"),
     ],
 )
 def test_ac20_vietnamese_text_matches_design(key: str, expected: str) -> None:
@@ -227,6 +250,11 @@ def test_ac20_vietnamese_text_matches_design(key: str, expected: str) -> None:
             "forget.unfinished",
             "The deletion may be incomplete. Please send /forget to delete again.",
             "Penghapusan mungkin belum selesai. Silakan kirim /forget untuk menghapus lagi.",
+        ),
+        (
+            "documents.label_copy",
+            "Quy định nghỉ phép (uploaded 03 Nov 2026, copy 2)",
+            "Quy định nghỉ phép (diunggah 03/11/2026, salinan 2)",
         ),
     ],
 )
@@ -302,7 +330,7 @@ def test_ac25_id_texts_use_anda_not_kamu_or_slang() -> None:
         assert not re.search(r"\banda\b", translations[Lang.ID]), key
     for key in (
         *("not_approved", "too_long", "rate_limited", "busy_previous"),
-        *("memory.empty", "memory.header", "forget.confirm"),
+        *("memory.empty", "memory.header", "forget.confirm", "documents.not_found"),
     ):
         assert re.search(r"\bAnda\b", CATALOG[key][Lang.ID]), key
 
@@ -320,7 +348,7 @@ def test_ac25_vi_texts_address_anh_chi() -> None:
     for key in (
         *("not_approved", "too_long", "rate_limited", "welcome", "welcome.no_name", "ai_busy"),
         *("busy_previous", "dont_remember_retry", "memory_busy", "activated", "guard.refusal"),
-        *("memory.empty", "memory.header", "forget.confirm"),
+        *("memory.empty", "memory.header", "forget.confirm", "documents.not_found"),
     ):
         assert "anh/chị" in CATALOG[key][Lang.VI].casefold(), key
 
