@@ -468,6 +468,10 @@ dựng sẵn mà quên nâng giới hạn thì test báo.
 | Gửi task thất bại sau khi tạo hàng hay bấm "Thử lại"; hoặc Redis mất task | Chỉ log `documents.enqueue_failed`. Hàng vẫn `processing`, lịch quét gửi lại: chậm thêm tối đa khoảng 10 phút, tính từ khi hàng đợi chạy lại. Quản trị viên thấy "đang xử lý" ở `/docs` và xoá được |
 | Worker chết giữa chừng | Lịch quét đánh dấu `failed/system` sau `T`+300 giây (15 phút), báo người chịu trách nhiệm |
 | Telegram không cho tải file | `failed/system`; thử lại vẫn lỗi thì bot mời gửi lại file |
+| Đọc file quá `DOCUMENT_PARSE_TIMEOUT_SECONDS`, quá bộ nhớ hoặc CPU; bộ đọc gặp lỗi ngoài dự kiến; tiến trình con sập giữa chừng | `failed/corrupt`, không thử lại được. Có thể là lỗi của bộ đọc, nên log `documents.parse_timeout`, `documents.parse_error` (tên lớp lỗi) hoặc `documents.parse_crash` (mã thoát), không có nội dung |
+| DOCX, XLSX vượt một giới hạn zip của ADR-014 (số mục, dung lượng sau giải nén, tỷ lệ nén của XML) | `failed/too_large`, không thử lại được |
+| Tiến trình con trả về nhiều hơn mức 3.000.000 ký tự có thể tạo ra (32 MB) | `failed/too_long`, không thử lại được |
+| Tiến trình con không chạy được vì phía ta: thiếu thư viện, không tạo được tiến trình, bị dừng từ bên ngoài (SIGINT, SIGTERM, Ctrl+C) | `failed/system`, thử lại được. Log `documents.parse_crash` hoặc `documents.parse_error` |
 | Một phần trang PDF chỉ có ảnh | Vẫn nạp; thông báo nêu số trang không đọc được |
 | Tên file trống hoặc chỉ có ký tự lạ | Tên "Tài liệu" |
 | Hai quản trị viên cùng thêm một tên | Cả hai được nhận, là hai tài liệu cùng tên (B9) |
