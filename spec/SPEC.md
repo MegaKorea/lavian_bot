@@ -55,7 +55,7 @@ _Generated 2026-12-26 — do not edit between the markers._
 | [TASK-002-01](tasks/TASK-002-01.md) | Thư viện đọc file và cập nhật uv.lock | lavian-bot | S | — | `done` |
 | [TASK-002-02](tasks/TASK-002-02.md) | Schema tài liệu, điều kiện quyền xem và tên hiển thị | lavian-bot | M | — | `done` |
 | [TASK-002-03](tasks/TASK-002-03.md) | Embedding qua LiteLLM và DocumentSearch lọc quyền trong SQL | lavian-bot | M | TASK-002-02 | `pending` |
-| [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `implemented` |
+| [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `reviewed` |
 | [TASK-002-05](tasks/TASK-002-05.md) | DocumentIngestor: chia đoạn, embedding, hoàn tất và thay bản cũ | lavian-bot | M | TASK-002-03, TASK-002-15, TASK-002-16 | `pending` |
 | [TASK-002-06](tasks/TASK-002-06.md) | Worker tài liệu: hàng đợi riêng, tải từ Telegram, báo kết quả, quét định kỳ | lavian-bot | M | TASK-002-05 | `pending` |
 | [TASK-002-07](tasks/TASK-002-07.md) | Hội thoại nạp tài liệu: trạng thái, nút, văn bản | lavian-bot | M | TASK-002-06, TASK-002-15 | `pending` |

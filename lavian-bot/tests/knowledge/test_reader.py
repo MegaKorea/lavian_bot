@@ -5,6 +5,7 @@ for a fixed time: the child tells when it runs, and the clock of the event loop 
 """
 
 import asyncio
+import json
 import sys
 import textwrap
 import unicodedata
@@ -224,6 +225,36 @@ async def test_ac3_rejects(
             marks=linux_only,
         ),
         pytest.param(
+            """
+            import os, signal
+            def read(data): os.kill(os.getpid(), signal.SIGTERM)
+            """,
+            RejectReason.SYSTEM,
+            {"event": "documents.parse_crash", "status": -15},
+            id="stopped",
+            marks=linux_only,
+        ),
+        pytest.param(
+            """
+            import os, signal
+            def read(data): os.kill(os.getpid(), signal.SIGINT)
+            """,
+            RejectReason.SYSTEM,
+            {"event": "documents.parse_crash", "status": -2},
+            id="interrupted",
+            marks=linux_only,
+        ),
+        pytest.param(
+            """
+            import os
+            def read(data): os._exit(0xC000013A - 2**32)
+            """,
+            RejectReason.SYSTEM,
+            {"event": "documents.parse_crash", "status": 0xC000013A},
+            id="interrupted_on_windows",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="an exit code of Windows"),
+        ),
+        pytest.param(
             "child._encode = lambda answer: b''\ndef read(data): return Content([])",
             RejectReason.CORRUPT,
             {"event": "documents.parse_error", "error_type": "ValidationError"},
@@ -278,6 +309,49 @@ async def test_failure_is_logged_without_the_content(
         shown.append(repr(behind))
         behind = behind.__cause__ or behind.__context__
     assert MARKER not in "".join(shown)
+
+
+PAGE = {"kind": "page", "value": "1"}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "system",
+        "capacity",
+        "admin_revoked",
+        {"sections": []},
+        {"sections": [[None, ""]]},
+        {"sections": [[None, "a\0"]]},
+        {"sections": [[PAGE | {"value": "a\0"}, "x"]]},
+        {"sections": [[PAGE | {"value": ""}, "x"]]},
+        {"sections": [[PAGE | {"value": "a" * 201}, "x"]]},
+        {"sections": [[PAGE | {"kind": "book"}, "x"]]},
+        {"unit_count": 0},
+        {"unit_count": -1},
+        {"image_pages": [2, 0]},
+    ],
+    ids=str,
+)
+async def test_answer_that_the_child_never_gives_is_refused(
+    settings: Settings, child_runs: Callable[[str], None], log_capture: LogCapture, answer: object
+) -> None:
+    if isinstance(answer, dict):
+        answer = {"sections": [[PAGE, "x"]], "unit_count": 1, "image_pages": [1]} | answer
+    child_runs(f"import sys; sys.stdin.read(); sys.stdout.write({json.dumps(answer)!r})")
+    with pytest.raises(Rejected) as caught:
+        await text_from_child(settings)
+    assert caught.value.reason is RejectReason.CORRUPT
+    assert [record["error_type"] for record in log_capture.records] == ["ValidationError"]
+
+
+async def test_answer_at_the_limits_is_accepted(
+    settings: Settings, child_runs: Callable[[str], None]
+) -> None:
+    place = PAGE | {"value": "a" * 200}
+    answer = {"sections": [[place, "x"]], "unit_count": 1, "image_pages": [1]}
+    child_runs(f"import sys; sys.stdin.read(); sys.stdout.write({json.dumps(answer)!r})")
+    assert await text_from_child(settings) == "x"
 
 
 async def test_child_that_cannot_start_is_not_the_fault_of_the_file(
@@ -420,6 +494,33 @@ async def test_child_is_killed_when_the_caller_is_cancelled(
     await lifeline.broken()
 
 
+async def test_process_that_the_child_started_does_not_block_the_reading(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    child_runs: Callable[[str], None],
+    started: asyncio.Queue[Process],
+    skip_time: Callable[[float], None],
+    lifeline: Lifeline,
+) -> None:
+    """It keeps the output open after the child itself has ended."""
+    monkeypatch.setattr(reader, "_END_SECONDS", 0.5)
+    grandchild = f"{lifeline.open}; line.recv(1)"
+    child_runs(
+        "import subprocess, sys; sys.stdin.buffer.read(); "
+        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}], stdout=sys.stdout)"
+    )
+    reading = asyncio.create_task(text_from_child(settings))
+    await soon(started.get())
+    await lifeline.opened()
+
+    skip_time(settings.document_parse_timeout_seconds)
+    with pytest.raises(Rejected) as caught:
+        await soon(reading)
+    assert caught.value.reason is RejectReason.CORRUPT
+    if sys.platform != "win32":
+        await lifeline.broken()
+
+
 async def test_child_that_writes_too_much_is_killed(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
@@ -480,6 +581,15 @@ async def test_child_loads_no_code_that_holds_secrets(
     allowed = "lavian.knowledge.parsing"
     assert {n for n in own if not n.startswith(allowed)} == {"lavian", "lavian.knowledge"}
     assert not modules & {"pydantic_settings", "sqlalchemy", "litellm"}
+
+
+async def test_child_ignores_modules_in_the_current_directory(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("json", "lavian"):
+        (tmp_path / f"{name}.py").write_text("raise SystemExit(3)", "utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert await text_from_child(settings) == "x"
 
 
 async def test_child_runs_the_same_code_as_its_parent(

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import sys
 from asyncio.subprocess import DEVNULL, PIPE, Process
 from contextlib import suppress
@@ -10,10 +11,12 @@ from pathlib import Path
 from typing import Annotated, Final
 
 import structlog
-from pydantic import StringConstraints, TypeAdapter, ValidationError
+from pydantic import AfterValidator, StringConstraints, TypeAdapter, ValidationError
 
 import lavian
 from lavian.core.config import Settings
+from lavian.knowledge.parsing.child import MAX_PLACE_CHARS
+from lavian.knowledge.parsing.types import Reason
 from lavian.knowledge.types import DocumentFormat, Place, RejectReason
 
 # Isolated mode (-I) ignores PYTHONPATH, so the child is told where this package is. It would find
@@ -35,9 +38,18 @@ _CHILD_VARIABLES: Final = ("SYSTEMROOT",)
 MAX_ANSWER_BYTES: Final = 32 * 1024 * 1024
 _CHUNK_BYTES: Final = 64 * 1024
 
-# Python's exit code after an error that nothing caught. The child lets one through only when the
-# file is not to blame, such as for a missing library.
-_UNCAUGHT_ERROR: Final = 1
+# How long a killed process may take to go. Only one that it has started itself can need more.
+_END_SECONDS: Final = 5
+
+# Exit codes for which the file is not to blame.
+_NOT_THE_FILE: Final = frozenset(
+    {
+        1,  # an error that nothing caught; the child lets only a missing library through
+        -signal.SIGINT,
+        -signal.SIGTERM,
+        0xC000013A,  # Ctrl+C on Windows
+    }
+)
 
 log = structlog.get_logger()
 
@@ -71,7 +83,23 @@ class _ReaderError:
     error_type: Annotated[str, StringConstraints(pattern="^[A-Za-z0-9_]{1,64}$")]
 
 
-type _Answer = ParsedDocument | RejectReason | _ReaderError
+def _checked(document: ParsedDocument) -> ParsedDocument:
+    """Refuse what the child never answers, unless the file controls it."""
+    texts = [text for _, text in document.sections]
+    places = [place.value for place, _ in document.sections if place]
+    numbers = [*document.image_pages, 1 if document.unit_count is None else document.unit_count]
+    if (
+        not texts
+        or not all(texts)
+        or not all(0 < len(place) <= MAX_PLACE_CHARS for place in places)
+        or any("\0" in value for value in (*texts, *places))
+        or min(numbers) < 1
+    ):
+        raise ValueError
+    return document
+
+
+type _Answer = Annotated[ParsedDocument, AfterValidator(_checked)] | Reason | _ReaderError
 _ANSWER: Final[TypeAdapter[_Answer]] = TypeAdapter(_Answer)
 
 
@@ -99,14 +127,14 @@ async def read_document(
 
     if status := process.returncode:
         log.error("documents.parse_crash", file_format=file_format, status=status)
-        raise Rejected(RejectReason.SYSTEM if status == _UNCAUGHT_ERROR else RejectReason.CORRUPT)
+        raise Rejected(RejectReason.SYSTEM if status in _NOT_THE_FILE else RejectReason.CORRUPT)
 
     result = _decode(answer)
     if isinstance(result, _ReaderError):
         log.error("documents.parse_error", file_format=file_format, error_type=result.error_type)
         raise Rejected(RejectReason.CORRUPT)
-    if isinstance(result, RejectReason):
-        raise Rejected(result)
+    if isinstance(result, str):
+        raise Rejected(RejectReason(result))
     return result
 
 
@@ -124,6 +152,8 @@ async def _start_child(file_format: DocumentFormat, settings: Settings) -> Proce
         stdout=PIPE,
         stderr=DEVNULL,
         env={name: os.environ[name] for name in _CHILD_VARIABLES if name in os.environ},
+        # Makes it the leader of a group, so that what it starts can be killed with it.
+        start_new_session=True,
     )
 
 
@@ -147,12 +177,21 @@ async def _exchange(process: Process, data: bytes) -> bytearray:
 
 
 async def _end(process: Process) -> None:
-    """Kill the child if it is still running, and wait until it is gone."""
-    if process.returncode is None:
-        with suppress(ProcessLookupError):  # it has just ended
+    """Kill the child, with all that it has started, and wait until it is gone."""
+    with suppress(ProcessLookupError):  # it has already ended
+        if sys.platform != "win32":
+            os.killpg(process.pid, signal.SIGKILL)
+        elif process.returncode is None:
             process.kill()
-    # Not `wait`, which would never return while there is output that nobody reads.
-    await process.communicate()
+    try:
+        # Windows has no such group, so a process may be left that keeps the output open.
+        with suppress(TimeoutError):
+            async with asyncio.timeout(_END_SECONDS):
+                # Not `wait`, which would never return while there is output that nobody reads.
+                await process.communicate()
+    finally:
+        # There is no public way to close the output.
+        process._transport.close()  # type: ignore[attr-defined]
 
 
 def _decode(answer: bytearray) -> _Answer:

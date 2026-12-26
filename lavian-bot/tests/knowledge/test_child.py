@@ -53,6 +53,11 @@ def test_long_place_is_cut_to_the_size_of_its_column(answer_to: Answer) -> None:
     assert answer["sections"][0][0]["value"] == "ế" * 200
 
 
+def test_place_without_visible_characters_becomes_a_quote(answer_to: Answer) -> None:
+    answer = answer_to(Content([Section(("section", "\u200b"), "# \u200b\nMột  hai")]))
+    assert answer["sections"] == [[{"kind": "quote", "value": "# Một hai"}, "# \nMột  hai"]]
+
+
 def test_ac3_sections_without_text_are_dropped(answer_to: Answer) -> None:
     empty = Section(("page", "1"), " \n\u200b\x00")
     answer = answer_to(Content([empty, Section(("page", "2"), "x")]))

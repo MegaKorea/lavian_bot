@@ -15,6 +15,9 @@ _ZIP_MARK: Final = b"PK\x03\x04"
 _OLE_MARK: Final = bytes.fromhex("D0CF11E0A1B11AE1")
 _OLE_ENCRYPTED: Final = "EncryptedPackage".encode("utf-16-le")
 
+# Set for a part of an archive that needs a password.
+_ENCRYPTED_ENTRY: Final = 0x1
+
 _MAIN_PARTS: Final = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml"}
 
 MAX_ZIP_ENTRIES: Final = 5_000
@@ -42,10 +45,12 @@ def _check_office_file(data: bytes, main_part: str) -> None:
     try:
         # Reads only the directory. What a file hides from it still meets the limits of the process.
         entries = zipfile.ZipFile(io.BytesIO(data)).infolist()
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, NotImplementedError, UnicodeDecodeError):
         raise Unreadable("corrupt") from None
     if main_part not in {entry.filename for entry in entries}:
         raise Unreadable("wrong_format")
+    if any(entry.flag_bits & _ENCRYPTED_ENTRY for entry in entries):
+        raise Unreadable("encrypted")
 
     unpacked = sum(entry.file_size for entry in entries)
     has_bomb = any(

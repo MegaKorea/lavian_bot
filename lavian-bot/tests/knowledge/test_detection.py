@@ -18,8 +18,13 @@ from tests.knowledge.files import XML, office_file, ole_file, zip_file
 
 def with_claimed_size(data: bytes, size: int) -> bytes:
     """Change the unpacked size that the directory gives for the first file."""
-    entry = data.index(b"PK\x01\x02")
-    return data[: entry + 24] + struct.pack("<L", size) + data[entry + 28 :]
+    return with_directory_bytes(data, 24, struct.pack("<L", size))
+
+
+def with_directory_bytes(data: bytes, offset: int, value: bytes) -> bytes:
+    """Change the entry of the first file in the directory."""
+    start = data.index(b"PK\x01\x02") + offset
+    return data[:start] + value + data[start + len(value) :]
 
 
 def reason_for(data: bytes, file_format: str) -> str | None:
@@ -79,6 +84,19 @@ def test_ac3_office_file_with_a_password_is_recognised(file_format: str) -> None
 @pytest.mark.parametrize("missing_bytes", [1, 22, 60])
 def test_ac3_cut_archive_is_corrupt(file_format: str, missing_bytes: int) -> None:
     assert reason_for(office_file(file_format)[:-missing_bytes], file_format) == "corrupt"
+
+
+def test_ac3_part_with_a_password_is_recognised() -> None:
+    data = with_directory_bytes(office_file("docx"), 8, b"\x01\x00")
+    assert reason_for(data, "docx") == "encrypted"
+
+
+def test_ac3_broken_directory_is_corrupt() -> None:
+    data = office_file("docx")
+    needs_unknown_version = with_directory_bytes(data, 6, b"\xff\x00")
+    name_is_not_utf8 = with_directory_bytes(with_directory_bytes(data, 8, b"\x00\x08"), 46, b"\xff")
+    assert reason_for(needs_unknown_version, "docx") == "corrupt"
+    assert reason_for(name_is_not_utf8, "docx") == "corrupt"
 
 
 @pytest.mark.parametrize("name", ["word/document.xml", "word/_rels/a.rels", "word/STYLES.XML"])

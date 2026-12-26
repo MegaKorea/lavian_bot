@@ -16,7 +16,7 @@ from collections.abc import Callable
 from typing import Final
 
 from lavian.knowledge.parsing.detection import check_content
-from lavian.knowledge.parsing.types import Content, Kind, Unreadable
+from lavian.knowledge.parsing.types import Content, Kind, Unreadable, quote
 
 # "module:function" for each `DocumentFormat`. Only the module of the given format is loaded.
 READERS: Final[dict[str, str]] = {
@@ -80,7 +80,7 @@ def _cleaned(content: Content) -> dict[str, object]:
     sections = []
     for place, raw_text in content.sections:
         if text := _clean(raw_text).strip():
-            sections.append((_place(*place) if place else None, text))
+            sections.append((_place(*place, text) if place else None, text))
     if not sections:
         raise Unreadable("no_text")
     if sum(len(text) for _, text in sections) > MAX_CHARS:
@@ -92,8 +92,11 @@ def _cleaned(content: Content) -> dict[str, object]:
     }
 
 
-def _place(kind: Kind, value: str) -> dict[str, str]:
-    return {"kind": kind, "value": " ".join(_clean(value).split())[:MAX_PLACE_CHARS]}
+def _place(kind: Kind, value: str, text: str) -> dict[str, str]:
+    value = " ".join(_clean(value).split())[:MAX_PLACE_CHARS]
+    if not value:  # a heading that has only invisible characters
+        kind, value = quote(text)
+    return {"kind": kind, "value": value}
 
 
 def _clean(text: str) -> str:
