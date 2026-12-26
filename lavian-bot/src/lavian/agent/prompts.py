@@ -17,8 +17,9 @@ from lavian.memory.long_term.types import MemoryItem
 PROFILE_TAG: Final = "ho_so_nguoi_dung"
 MEMORY_TAG: Final = "bo_nho_dai_han"
 LANGUAGE_TAG: Final = "language_context"
+PASSAGES_TAG: Final = "company_passages"
 # Blocks written by the server. Their names never belong in a reply.
-DATA_TAGS: Final = (PROFILE_TAG, MEMORY_TAG, LANGUAGE_TAG)
+DATA_TAGS: Final = (PROFILE_TAG, MEMORY_TAG, LANGUAGE_TAG, PASSAGES_TAG)
 # Tags that text written by a user must not be able to open or close.
 RESERVED_TAGS: Final = (*DATA_TAGS, "system", "user_text")
 
@@ -215,16 +216,16 @@ def render_system_prompt(
 
 def render_profile(principal: Principal) -> str:
     """Return the profile block. It leaves out the Telegram ID, which the model does not need."""
-    return _block(
+    return data_block(
         PROFILE_TAG,
-        f"full_name: {_one_line(principal.full_name or NOT_SET)}",
-        f"department: {_one_line(principal.department or NOT_SET)}",
+        f"full_name: {one_line(principal.full_name or NOT_SET)}",
+        f"department: {one_line(principal.department or NOT_SET)}",
         f"role: {principal.role.value}",
     )
 
 
 def render_language_context(display: Lang, session: Lang | None) -> str:
-    return _block(
+    return data_block(
         LANGUAGE_TAG,
         f"display_language: {display.value}",
         f"session_language: {session.value if session else NOT_SET}",
@@ -233,10 +234,10 @@ def render_language_context(display: Lang, session: Lang | None) -> str:
 
 def render_memories(memories: Sequence[MemoryItem], display: Lang) -> str | None:
     """Return the marked memory block for a user message, or None when there is nothing to show."""
-    texts = [text for item in memories if (text := _one_line(_memory_text(item, display)))]
+    texts = [text for item in memories if (text := one_line(_memory_text(item, display)))]
     if not texts:
         return None
-    return f"{_MEMORY_NOTICE}\n{_block(MEMORY_TAG, *(f'- {text}' for text in texts))}"
+    return f"{_MEMORY_NOTICE}\n{data_block(MEMORY_TAG, *(f'- {text}' for text in texts))}"
 
 
 def _memory_text(item: MemoryItem, display: Lang) -> str:
@@ -246,10 +247,10 @@ def _memory_text(item: MemoryItem, display: Lang) -> str:
     return next((version for version in versions if version.strip()), "")
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     """Escape every angle bracket and line break, so a value cannot leave its line or block."""
     return " ".join(text.split()).translate(_ANGLE_BRACKETS)
 
 
-def _block(tag: str, *lines: str) -> str:
+def data_block(tag: str, *lines: str) -> str:
     return "\n".join((f"<{tag}>", *lines, f"</{tag}>"))
