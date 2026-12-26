@@ -250,6 +250,14 @@ class IdentityService:
                 raise PermissionDenied
             return await repo.pending_accounts(session, PENDING_LIST_LIMIT)
 
+    async def list_departments(self, actor: Principal) -> list[tuple[int, str]]:
+        """Return the ID and name of every department, sorted by name."""
+        _require_admin(actor)
+        async with self.sessions() as session:
+            if not await repo.active_admin(session, actor):
+                raise PermissionDenied
+            return await repo.departments(session)
+
     async def list_admins(self) -> list[Principal]:
         async with self.sessions() as session:
             return await repo.admins(session)

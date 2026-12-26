@@ -24,6 +24,7 @@ class Principal:
 class Permission(StrEnum):
     CHAT = "chat"
     MANAGE_EMPLOYEES = "manage_employees"
+    MANAGE_DOCUMENTS = "manage_documents"
 
 
 class PermissionDenied(Exception):  # noqa: N818

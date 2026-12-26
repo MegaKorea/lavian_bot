@@ -14,6 +14,7 @@ from lavian.knowledge.types import (
     DocumentLabel,
     DocumentScope,
     DocumentStatus,
+    NewDocument,
     Passage,
     Place,
     PlaceKind,
@@ -36,6 +37,7 @@ UPLOADED_AT = datetime(2026, 12, 23, tzinfo=UTC)
             scope=Scope(DocumentScope.ROLES, roles=(Role.DIRECTOR,)),
             status=DocumentStatus.READY,
             failure=None,
+            can_retry=False,
             replaces_id=None,
             replacement_pending=False,
             uploaded_at=UPLOADED_AT,
@@ -55,6 +57,12 @@ UPLOADED_AT = datetime(2026, 12, 23, tzinfo=UTC)
 def test_ac20_names_and_contents_are_not_in_repr(value: object) -> None:
     assert "id=1" in repr(value)
     assert SECRET not in repr(value)
+
+
+def test_ac20_name_and_file_of_an_upload_are_not_in_repr() -> None:
+    new = NewDocument(SECRET, DocumentFormat.PDF, Scope(DocumentScope.COMPANY), "file-id")
+    assert SECRET not in repr(new)
+    assert "file-id" not in repr(new)
 
 
 @pytest.mark.parametrize(
