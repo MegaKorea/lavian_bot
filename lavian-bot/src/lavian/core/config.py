@@ -50,7 +50,7 @@ class LogSettings(BaseSettings):
 
 
 class Settings(LogSettings):
-    """All settings of REQ-001. Field names are the lower-case environment variable names."""
+    """All settings. Field names are the lower-case environment variable names."""
 
     # Telegram. The webhook settings are only needed by `lavian api`.
     telegram_bot_token: SecretStr
@@ -100,6 +100,10 @@ class Settings(LogSettings):
     memory_lock_wait_seconds: PositiveInt = 10
     memory_extract_timeout_seconds: PositiveInt = 45
     memory_retention_blocked_days: PositiveInt = 90
+
+    # Company documents, all together. A file without pages counts by its length.
+    documents_max_count: PositiveInt = 500
+    documents_max_pages: PositiveInt = 10_000
 
     timezone: str = "Asia/Ho_Chi_Minh"
 
