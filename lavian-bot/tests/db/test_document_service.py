@@ -18,6 +18,7 @@ from lavian.db.models import Document as DocumentRow
 from lavian.db.models import DocumentPassage, Employee
 from lavian.identity.types import EmployeeStatus, PermissionDenied, Principal, Role
 from lavian.knowledge.access import DocumentAccess
+from lavian.knowledge.repository import lock_count
 from lavian.knowledge.service import DocumentService
 from lavian.knowledge.types import (
     Deletion,
@@ -132,6 +133,7 @@ CALLS = {
     "set_scope": lambda service, actor, ready, failed: service.set_scope(actor, ready, DIRECTORS),
     "delete": lambda service, actor, ready, failed: service.delete(actor, ready),
     "retry": lambda service, actor, ready, failed: service.retry(actor, failed),
+    "retry-impossible": lambda service, actor, ready, failed: service.retry(actor, ready),
 }
 CALLS_THAT_LOCK_A_DOCUMENT = ["create-replacement", "set_scope", "delete", "retry"]
 
@@ -723,6 +725,28 @@ class TestTwoTransactionsAtOnce:
             db_session_factory.begin() as other,
         ):
             await other.execute(select(DocumentRow.id).with_for_update())
+            task = tasks.create_task(outcome(CALLS[name](service, admin, ready, failed)))
+            await wait_until_blocked(db_session_factory, task)
+            await records.change_employee(admin, role=Role.MANAGER)
+        assert task.result() is PermissionDenied
+        assert await records.documents() == before
+
+    @pytest.mark.parametrize("limit", [1, 2], ids=["full", "one-place-left"])
+    @pytest.mark.parametrize("name", ["create", "retry"])
+    async def test_ac1_administrator_demoted_while_waiting_for_the_count_changes_nothing(
+        self, db_session_factory, records, admin, settings, name, limit
+    ):
+        settings.documents_max_count = limit
+        service = DocumentService(db_session_factory, settings)
+        ready = await records.add_document(admin)
+        failed = await records.add_document(admin, **SYSTEM_FAILURE)
+        before = await records.documents()
+        async with (
+            asyncio.timeout(self.TIMEOUT_SECONDS),
+            asyncio.TaskGroup() as tasks,
+            db_session_factory.begin() as other,
+        ):
+            assert await lock_count(other) == 1
             task = tasks.create_task(outcome(CALLS[name](service, admin, ready, failed)))
             await wait_until_blocked(db_session_factory, task)
             await records.change_employee(admin, role=Role.MANAGER)

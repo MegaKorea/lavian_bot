@@ -1,8 +1,8 @@
 """What administrators do with company documents.
 
 Every method reads the rights of `actor` from the database, in its own transaction. It does so
-after locking the documents that it changes, because an administrator may be demoted or blocked
-while it waits for them. `PermissionDenied` means that nothing was written.
+after the last lock that it takes, because an administrator may be demoted or blocked while it
+waits for one. `PermissionDenied` means that nothing was written.
 """
 
 from typing import Any
@@ -131,8 +131,7 @@ class DocumentService:
         previous = None
         async with session_scope(self._sessions) as session:
             if replaces is None:
-                employee_id = await _require_admin(session, actor)
-                await self._require_room(session)
+                employee_id = await self._require_admin_and_room(session, actor)
             else:
                 old, previous = await repo.lock_with_replacement(session, replaces)
                 employee_id = await _require_admin(session, actor)
@@ -194,17 +193,20 @@ class DocumentService:
         """Let a document be processed again; the caller sends it to the queue.
 
         `actor` becomes responsible for it and receives the report. False if the document is
-        gone, or did not fail because of the system within the last `RETRY_PERIOD`.
+        gone, or did not fail because of the system within the last `RETRY_PERIOD`. That is
+        also the case when somebody else has just retried it: `get` tells these cases apart.
 
         Raises `DocumentLimitReached`, and the document stays failed.
         """
         async with session_scope(self._sessions) as session:
             row = await repo.lock_document(session, document_id)
-            employee_id = await _require_admin(session, actor)
             if row is None or not _can_retry(row):
+                await _require_admin(session, actor)
                 return False
             if row.replaces_id is None:
-                await self._require_room(session)
+                employee_id = await self._require_admin_and_room(session, actor)
+            else:
+                employee_id = await _require_admin(session, actor)
             row.status = DocumentStatus.PROCESSING
             row.failure = None
             # The worker takes only documents without this mark.
@@ -213,6 +215,11 @@ class DocumentService:
         _logger(actor, row).info("documents.retried")
         return True
 
-    async def _require_room(self, session: AsyncSession) -> None:
-        if await repo.lock_count(session) >= self._max_count:
+    async def _require_admin_and_room(self, session: AsyncSession, actor: Principal) -> int:
+        """Return the employee ID of `actor`, who may add one more document."""
+        # This may wait, so it comes before the rights.
+        count = await repo.lock_count(session)
+        employee_id = await _require_admin(session, actor)
+        if count >= self._max_count:
             raise DocumentLimitReached
+        return employee_id
