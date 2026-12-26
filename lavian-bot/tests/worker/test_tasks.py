@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 
-from lavian.llm import litellm_gateway
+from lavian.llm import litellm_client
 from lavian.llm.gateway import LLMUnavailable
 from lavian.llm.litellm_gateway import LiteLLMGateway
 from lavian.memory.long_term import extraction as extraction_module
@@ -299,8 +299,8 @@ def test_soft_time_limit_inside_the_gateway_is_not_retried(worker, monkeypatch, 
         await asyncio.sleep(0.3)
         raise SoftTimeLimitExceeded
 
-    monkeypatch.setattr(litellm_gateway.litellm, "acompletion", acompletion)
-    monkeypatch.setattr(litellm_gateway, "RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr(litellm_client.litellm, "acompletion", acompletion)
+    monkeypatch.setattr(litellm_client, "RETRY_DELAY_SECONDS", 0)
     monkeypatch.setattr(worker.services.extractor, "_llm", LiteLLMGateway(worker.services.settings))
     if late:
         monkeypatch.setattr(tasks, "EXTRACT_SOFT_LIMIT_SECONDS", 1.2)

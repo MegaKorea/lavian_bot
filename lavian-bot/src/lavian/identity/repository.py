@@ -85,6 +85,11 @@ async def department_id(session: AsyncSession, name: str) -> int:
     return (await session.execute(stmt)).scalar_one()
 
 
+async def departments(session: AsyncSession) -> list[tuple[int, str]]:
+    rows = await session.execute(select(Department.id, Department.name).order_by(Department.name))
+    return [(row.id, row.name) for row in rows]
+
+
 async def ensure_pending(
     session: AsyncSession, uid: int, display: str | None = None, code: str | None = None
 ) -> bool:
