@@ -309,6 +309,8 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
   File không có trang nào khác ngoài trang chỉ có ảnh và trang trống → `no_text`.
 - **Tiêu đề cột của XLSX:** dòng đầu tiên có từ hai ô trở lên có dữ liệu, nếu mọi ô có dữ liệu của dòng đó là chữ. Các dòng sau viết thành `tên cột: giá trị | …`; dòng phía trên (tên bảng) giữ nguyên.
   Dòng đó có ô số hoặc ngày → sheet coi như không có tiêu đề, mỗi dòng là các giá trị nối bằng ` | `. Tiêu đề hai tầng không được hiểu.
+  Ở sheet không có tiêu đề, ô trống giữ chỗ (`Lương |  | 50`), tính từ cột đầu tiên có dữ liệu của sheet và chỉ tới giá trị cuối của dòng; mỗi quãng trống giữ tối đa 40 ô.
+- **Sheet ẩn của XLSX** bị bỏ qua, không tính vào số sheet: quản trị viên có thể không biết file có sheet đó. _Chờ người dùng xác nhận._
 - Mục của DOCX: style Heading hoặc cấp dàn bài; nếu không có thì dòng ngắn in đậm toàn bộ, hoặc bắt đầu bằng "Điều/Chương/Mục/Phần/Article/Section/Pasal/Bab" kèm số.
   Không tìm được mục nào: vị trí thuộc loại `quote`, giá trị là 60 ký tự đầu của đoạn.
 
@@ -725,3 +727,4 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-24 — sửa theo review vòng 4: hậu quả thật của việc quên nhầm, phương án 2, câu về hai công cụ trong `[LV-R5]`, vòng riêng cho yêu cầu quên, hai ca eval mới
 - 2026-12-24 — người dùng xác nhận B14: vẫn quên, kể cả khi bot nhận ra yêu cầu sau khi đã đọc tài liệu
 - 2026-12-26 — làm rõ khối giao diện theo TASK-002-15, không đổi hành vi: `DocumentGone`, `ReplacementPending`, `Document.can_retry`
+- 2026-12-28 — làm rõ cách đọc XLSX theo TASK-002-16: ô trống giữ chỗ ở sheet không có tiêu đề cột; sheet ẩn bị bỏ qua (chờ người dùng xác nhận)

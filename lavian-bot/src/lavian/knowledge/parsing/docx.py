@@ -1,16 +1,20 @@
 """Reads DOCX files.
 
-Walks through the XML itself. The objects of python-docx leave out what is in content controls and
-in tracked insertions, repeat merged cells, and take quadratic time for a table.
+Reads only the text and the styles, and walks through their XML itself. python-docx would load every
+part, and refuse a document with a link to a picture that is gone, which Word opens. Its objects
+leave out what is in content controls and in tracked insertions, repeat merged cells, and take
+quadratic time for a table.
 """
 
 import io
+import posixpath
 import re
 import unicodedata
+import zipfile
 from collections.abc import Iterable, Iterator
 from typing import Any, Final
 
-import docx
+from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 
 from lavian.knowledge.parsing.types import (
@@ -75,14 +79,21 @@ _NUMBERED: Final = re.compile(
 def read_docx(data: bytes) -> Content:
     """Start a section at each heading or, in a document without any, at what looks like one."""
     try:
-        document = docx.Document(io.BytesIO(data))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            main_part = _related_part(archive, "", "officeDocument")
+            if not main_part:
+                raise Unreadable("corrupt")
+            body = _read_part(archive, main_part).find(qn("w:body"))
+            styles_part = _related_part(archive, main_part, "styles")
+            styles = _read_styles(_read_part(archive, styles_part)) if styles_part else {}
     except DAMAGED_ARCHIVE:
         raise Unreadable("corrupt") from None
+    if body is None:
+        raise Unreadable("corrupt")
 
-    styles = _read_styles(document.styles.element)
     # Lines with their paragraph; the rows of a table have none.
     lines: list[tuple[_Element | None, str]] = []
-    for block in _nearest(document.element.body, _PARAGRAPH, _TABLE):
+    for block in _nearest(body, _PARAGRAPH, _TABLE):
         if block.tag == _TABLE:
             lines += [(None, row) for row in _rows(block)]
         else:
@@ -96,6 +107,33 @@ def read_docx(data: bytes) -> Content:
         if content.unit_count:
             break
     return content
+
+
+# --- Parts of the archive ---
+
+
+def _related_part(archive: zipfile.ZipFile, source: str, kind: str) -> str:
+    """Return the name of the part of this kind that belongs to the source; empty if none does.
+
+    The source is a part, or empty for the archive itself. The names of the parts are only a habit.
+    """
+    folder, name = posixpath.split(source)
+    parts = set(archive.namelist())
+    index = posixpath.join(folder, "_rels", f"{name}.rels")
+    if index not in parts:
+        return ""
+    for link in _read_part(archive, index).iterchildren("{*}Relationship"):
+        # From the folder of the source, unless it starts with "/".
+        target = posixpath.join("/", folder, link.get("Target", ""))
+        part = posixpath.normpath(target).lstrip("/")
+        if link.get("Type", "").endswith(f"/{kind}") and part in parts:
+            return part
+    return ""
+
+
+def _read_part(archive: zipfile.ZipFile, name: str) -> _Element:
+    # This parser neither expands nor fetches entities.
+    return parse_xml(archive.read(name))
 
 
 # --- Text ---

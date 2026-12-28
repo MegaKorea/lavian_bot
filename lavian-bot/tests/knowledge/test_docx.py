@@ -272,7 +272,47 @@ def test_docx_text_box_is_read_once() -> None:
     assert text_of(xml) == "a\nhộp\nb"
 
 
-# --- Files that are damaged or made to harm ---
+# --- Files that are damaged, or only seem to be ---
+
+
+def with_links(name: str, *links: str) -> bytes:
+    """Return a document whose archive or main part has only these links to others."""
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    xml = "".join(
+        f'<Relationship Id="r{number}" Type="{office}/{kind}" Target="{target}"/>'
+        for number, (kind, target) in enumerate(link.split("=") for link in links)
+    )
+    namespace = "http://schemas.openxmlformats.org/package/2006/relationships"
+    return with_parts(
+        docx_with_body(paragraph("a", '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')),
+        {name: f'<Relationships xmlns="{namespace}">{xml}</Relationships>'.encode()},
+    )
+
+
+def test_ac1_docx_with_a_link_to_a_missing_picture_is_read() -> None:
+    data = with_links("word/_rels/document.xml.rels", "image=NULL", "image=media/a.png")
+    assert read_docx(data).sections == [(("quote", "a"), "a")]
+
+
+@pytest.mark.parametrize("target", ["styles.xml", "/word/styles.xml", "../word/styles.xml"])
+def test_docx_styles_are_found_by_their_link(target: str) -> None:
+    data = with_links("word/_rels/document.xml.rels", "styles=NULL", f"styles={target}")
+    assert read_docx(data).unit_count == 1
+
+
+def test_docx_without_styles_is_read() -> None:
+    good = docx_with_body(paragraph("a"))
+    data = with_parts(good, {}, without="word/_rels/document.xml.rels")
+    assert read_docx(data).sections == [(("quote", "a"), "a")]
+
+
+@pytest.mark.parametrize(
+    "links", [(), ("officeDocument=NULL",), ("officeDocument=word/styles.xml",)]
+)
+def test_ac3_docx_whose_text_is_missing_is_corrupt(links: tuple[str, ...]) -> None:
+    with pytest.raises(Unreadable) as caught:
+        read_docx(with_links("_rels/.rels", *links))
+    assert caught.value.reason == "corrupt"
 
 
 def test_ac3_damaged_docx_is_corrupt() -> None:

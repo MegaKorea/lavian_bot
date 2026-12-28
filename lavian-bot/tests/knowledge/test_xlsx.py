@@ -86,6 +86,27 @@ def test_xlsx_empty_cells_and_columns_without_a_name() -> None:
     assert text == "Tên | Tuổi\nx | Tên: An | Tuổi: 30\n7"
 
 
+def test_xlsx_without_names_keeps_the_place_of_empty_cells() -> None:
+    """Otherwise 50 would seem to belong to 2025."""
+    text = text_of([None, None, 2025, 2026], [None, "Lương", None, 50], [None, "Thưởng", " ", 7])
+    # No cell of the first column has a value. `child.py` strips the first line.
+    assert text == " | 2025 | 2026\nLương |  | 50\nThưởng |  | 7"
+    assert text_of([1, 2], [None, 3]) == "1 | 2\n | 3"
+
+
+def test_xlsx_value_far_to_the_right_adds_few_separators() -> None:
+    gap = [None] * 40
+    far = [None] * 5_000
+    assert text_of([1, *gap, 2]) == "1" + " | " * 41 + "2"
+    assert text_of([1, *gap, None, 2]) == "1" + " | " * 41 + "2"
+    assert text_of([1, 2], [*far, 3]) == "1 | 2\n" + " | " * 41 + "3"
+
+
+def test_xlsx_with_names_does_not_keep_empty_cells() -> None:
+    text = text_of([None, None, "Bảng"], ["Tên", None, "Mức"], [None, None, 5], ["An", None, 6])
+    assert text == "Bảng\nTên | Mức\nMức: 5\nTên: An | Mức: 6"
+
+
 def test_xlsx_hidden_sheets_are_left_out() -> None:
     workbook = openpyxl.Workbook()
     workbook.active["A1"] = "thấy"
