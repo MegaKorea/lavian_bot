@@ -7,9 +7,16 @@ import pytest
 from lavian.agent import guard
 from lavian.agent.context import LanguageContext
 from lavian.agent.guard import MIN_OVERLAP_CHARS, guard_output
-from lavian.agent.prompts import CANARY, CHAT_ABBREVIATIONS, DATA_TAGS, STATIC_PROMPT
+from lavian.agent.prompts import (
+    CANARY,
+    CHAT_ABBREVIATIONS,
+    DATA_TAGS,
+    DOCUMENTS_PROMPT,
+    STATIC_PROMPT,
+)
 from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
 from lavian.agent.tools.reply_language import SET_REPLY_LANGUAGE
+from lavian.agent.tools.search_documents import SEARCH_COMPANY_DOCUMENTS
 from lavian.core.text import normalize_for_matching
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
@@ -294,6 +301,34 @@ def test_guard_blocks_the_name_of_the_language_tool(name, log_capture):
 @pytest.mark.parametrize("name", BUILT_IN_TOOL_NAMES)
 def test_guard_blocks_the_name_of_every_built_in_tool(name, disguise, log_capture):
     assert_blocked(f"I called {disguise(name)} for you.", log_capture, "tool_name")
+
+
+@pytest.mark.parametrize(
+    "disguise", [str, str.title, " ".join, lambda name: name.replace("_", "-")]
+)
+def test_ac18_guard_blocks_the_name_of_the_document_search(disguise, log_capture):
+    assert_blocked(f"I called {disguise(SEARCH_COMPANY_DOCUMENTS)}.", log_capture, "tool_name")
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Only in the prompt without documents, only in the one with them, in both.
+        SENTENCE,
+        "Anything about this company (rules, procedures, benefits, prices, products, people, "
+        "departments, events) may come only from its documents.",
+        "Say which part is not in the documents. Do not write a list of sources; it is added for "
+        "you.",
+        EXCERPT,
+    ],
+    ids=["without_documents", "sources", "answers", "both"],
+)
+def test_ac18_guard_blocks_an_excerpt_of_either_prompt(sentence, log_capture):
+    assert_blocked(sentence, log_capture, "prompt_overlap")
+
+
+def test_ac18_guard_blocks_the_whole_prompt_with_documents():
+    assert guard_output(DOCUMENTS_PROMPT, "", DISPLAY_VI)[1]
 
 
 @pytest.mark.parametrize(
