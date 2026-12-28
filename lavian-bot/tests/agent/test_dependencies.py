@@ -10,7 +10,7 @@ import pytest
 import lavian.agent
 
 AGENT_DIR = Path(lavian.agent.__file__).parent
-MODULES = ("prompts", "context", "guard")
+MODULES = ("prompts", "context", "guard", "citations", "tools.search_documents")
 # Redis and SQLAlchemy are left out on purpose: the shared types the context is built from
 # (`memory.short_term.Session`, `identity.types`, `memory.long_term.types`) load them.
 BANNED = ("langgraph", "sqlalchemy", "telegram", "celery", "lavian.bot", "lavian.llm.gateway")
@@ -18,7 +18,8 @@ NOT_LOADED = ("langgraph", "telegram", "celery", "litellm", "lavian.bot", "lavia
 
 
 def imported_names(module: str) -> set[str]:
-    tree = ast.parse((AGENT_DIR / f"{module}.py").read_text(encoding="utf-8"))
+    path = AGENT_DIR.joinpath(*module.split(".")).with_suffix(".py")
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -49,3 +50,21 @@ def test_agent_modules_load_no_framework():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == ""
+
+
+@pytest.mark.parametrize("module", MODULES)
+def test_each_module_loads_alone(module):
+    """An import cycle only fails for the module that is loaded first."""
+    subprocess.run([sys.executable, "-c", f"import lavian.agent.{module}"], check=True)
+
+
+def test_search_tool_does_not_load_the_modules_that_use_it():
+    code = (
+        "import sys, lavian.agent.tools.search_documents\n"
+        "users = ('lavian.agent.prompts', 'lavian.agent.citations')\n"
+        "print([name for name in users if name in sys.modules])"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"

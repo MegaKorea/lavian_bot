@@ -400,4 +400,55 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "The deletion may be incomplete. Please send /forget to delete again.",
         Lang.ID: "Penghapusan mungkin belum selesai. Silakan kirim /forget untuk menghapus lagi.",
     },
+    "documents.not_found": {
+        Lang.VI: "Mình không tìm thấy thông tin này trong tài liệu anh/chị được xem. "
+        "Anh/chị nên hỏi quản lý trực tiếp.",
+        Lang.EN: "I could not find this information in the documents you can access. "
+        "Please ask your manager.",
+        Lang.ID: "Saya tidak menemukan informasi ini dalam dokumen yang dapat Anda akses. "
+        "Silakan tanyakan kepada atasan Anda.",
+    },
+    # English names the month: 03/11 is a day in November for some readers and in March for others.
+    "documents.label_date": {
+        Lang.VI: "{title} (nạp ngày {date:%d/%m/%Y})",
+        Lang.EN: "{title} (uploaded {date:%d %b %Y})",
+        Lang.ID: "{title} (diunggah {date:%d/%m/%Y})",
+    },
+    "documents.label_copy": {
+        Lang.VI: "{title} (nạp ngày {date:%d/%m/%Y}, bản {number})",
+        Lang.EN: "{title} (uploaded {date:%d %b %Y}, copy {number})",
+        Lang.ID: "{title} (diunggah {date:%d/%m/%Y}, salinan {number})",
+    },
+    "sources.one": {
+        Lang.VI: "Nguồn: {source}.",
+        Lang.EN: "Source: {source}.",
+        Lang.ID: "Sumber: {source}.",
+    },
+    "sources.header": {Lang.VI: "Nguồn:", Lang.EN: "Sources:", Lang.ID: "Sumber:"},
+    "sources.page": {
+        Lang.VI: "trang {value}",
+        Lang.EN: "page {value}",
+        Lang.ID: "halaman {value}",
+    },
+    "sources.pages": {
+        Lang.VI: "trang {value}",
+        Lang.EN: "pages {value}",
+        Lang.ID: "halaman {value}",
+    },
+    "sources.section": {
+        Lang.VI: 'mục "{value}"',
+        Lang.EN: 'section "{value}"',
+        Lang.ID: 'bagian "{value}"',
+    },
+    "sources.sheet": {
+        Lang.VI: 'sheet "{value}"',
+        Lang.EN: 'sheet "{value}"',
+        Lang.ID: 'sheet "{value}"',
+    },
+    # Only the first words of the passage.
+    "sources.quote": {
+        Lang.VI: 'đoạn "{value}…"',
+        Lang.EN: 'passage "{value}…"',
+        Lang.ID: 'paragraf "{value}…"',
+    },
 }
