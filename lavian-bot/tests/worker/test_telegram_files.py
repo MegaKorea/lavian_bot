@@ -253,6 +253,14 @@ async def test_ac20_failed_report_is_only_logged(
     assert TOKEN not in log_capture.text
 
 
+async def test_cancelled_report_is_logged(reporter, monkeypatch, log_capture):
+    monkeypatch.setattr(telegram_files, "send_text", lambda *args, **options: asyncio.sleep(60))
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(reporter.send(outcome()), 0.05)
+    [record] = [r for r in log_capture.records if r["event"] == "documents.report_failed"]
+    assert (record["document_id"], record["reason"]) == (12, "cancelled")
+
+
 async def test_report_does_not_wait_forever(reporter, monkeypatch, log_capture):
     monkeypatch.setattr(telegram_files, "REPORT_TIMEOUT_SECONDS", 0.01)
     monkeypatch.setattr(telegram_files, "send_text", lambda *args, **options: asyncio.sleep(60))

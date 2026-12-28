@@ -89,7 +89,7 @@ for task in (tasks.ingest_document, tasks.extract_memory, tasks.sweep_documents)
         timeout=120,
         cwd=tmp_path,
     )
-    assert result.stdout.split("\n")[:3] == ["1060 1120", "60 75", "None None"]
+    assert result.stdout.split("\n")[:3] == ["1090 1150", "60 75", "None None"]
 
 
 def test_import_needs_no_settings_and_starts_nothing(tmp_path):

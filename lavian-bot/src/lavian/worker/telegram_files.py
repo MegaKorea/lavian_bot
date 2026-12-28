@@ -101,6 +101,12 @@ class DocumentReporter:
         try:
             async with asyncio.timeout(REPORT_TIMEOUT_SECONDS):
                 await self._send(outcome)
+        except asyncio.CancelledError:
+            # The task ran out of time. Nobody else knows that this report is missing.
+            log.warning(
+                "documents.report_failed", document_id=outcome.document_id, reason="cancelled"
+            )
+            raise
         except Exception as error:
             log.warning("documents.report_failed", document_id=outcome.document_id, exc_info=error)
 

@@ -293,7 +293,7 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
 
 | Task | Hàng đợi | Ghi chú |
 |---|---|---|
-| `lavian.ingest_document(document_id)` | `documents` | Thời hạn thật `T` trên loop; soft `T`+60, hard `T`+120 (qua `task_annotations`) chỉ là lưới an toàn. Không tự thử lại: lỗi hệ thống → `failed`, quản trị viên bấm thử lại |
+| `lavian.ingest_document(document_id)` | `documents` | Thời hạn thật `T` trên loop; soft `T`+90, hard `T`+150 (qua `task_annotations`) chỉ là lưới an toàn. Không tự thử lại: lỗi hệ thống → `failed`, quản trị viên bấm thử lại |
 | `lavian.sweep_documents()` | mặc định, beat 5 phút | (1) `processing` chưa ai nhận quá 5 phút → gửi lại task; (2) đã nhận quá `T`+300 giây → `failed/system` và báo; (3) `failed` quá 24 giờ → xoá |
 
 - `lavian worker` kiểm lúc khởi động: `DOCUMENT_PARSE_TIMEOUT_SECONDS` phải nhỏ hơn `T`, sai thì dừng với lời báo, như cách nó kiểm `MEMORY_EXTRACT_TIMEOUT_SECONDS`.
@@ -740,3 +740,4 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-28 — làm rõ cách đọc bảng của DOCX theo review vòng 2 của TASK-002-16: phân biệt khung với bảng dữ liệu
 - 2026-12-28 — bổ sung quy tắc bảng của DOCX theo review vòng 3 của TASK-002-16: nhãn in đậm của biểu mẫu trống, dòng có ô gộp dọc
 - 2026-12-28 — theo TASK-002-06: báo cáo lỗi của bản thay nói bản cũ vẫn đang được dùng; lỗi hệ thống quá 24 giờ được báo không kèm nút thử lại
+- 2026-12-28 — theo review TASK-002-06: soft limit `T`+90, hard limit `T`+150 (trước là 60 và 120), để kịp ghi lỗi và gửi báo cáo khi database và Telegram cùng chậm

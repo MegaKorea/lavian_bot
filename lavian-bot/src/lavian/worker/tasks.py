@@ -197,5 +197,13 @@ def sweep_documents() -> None:
 
 
 async def _sweep(documents: DocumentServices) -> None:
-    for outcome in await documents.ingestor.sweep():
-        await documents.reporter.send(outcome)
+    outcomes = await documents.ingestor.sweep()
+    try:
+        while outcomes:
+            await documents.reporter.send(outcomes.pop(0))
+    finally:
+        # Not empty if the time was over. The next sweep does not report these documents again.
+        for outcome in outcomes:
+            log.warning(
+                "documents.report_failed", document_id=outcome.document_id, reason="skipped"
+            )

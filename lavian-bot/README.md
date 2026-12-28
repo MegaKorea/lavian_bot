@@ -157,9 +157,10 @@ uv run lavian worker -Q celery -n memory@%h
 uv run lavian worker -Q documents -n documents@%h --concurrency 1
 ```
 
-**Bắt buộc chạy beat** như trên, với cùng `EMBEDDING_MODEL`. Mỗi 5 phút beat gọi một lần dọn dẹp: gửi lại file chưa được
-worker nào nhận, báo lỗi file mà worker chết giữa chừng, xoá tài liệu lỗi quá 24 giờ. Không có beat, file bị mất khỏi hàng
-đợi sẽ mãi ở trạng thái "đang xử lý".
+**Bắt buộc chạy beat** như trên. Beat và **cả hai** worker phải có cùng `EMBEDDING_MODEL`: việc dọn dẹp chạy ở worker
+`-Q celery`, nên worker này cũng gửi báo cáo và phải kết nối được tới `api.telegram.org`. Mỗi 5 phút beat gọi một lần dọn
+dẹp: gửi lại file chưa được worker nào nhận, báo lỗi file mà worker chết giữa chừng, xoá tài liệu lỗi quá 24 giờ. Không có
+beat, file bị mất khỏi hàng đợi sẽ mãi ở trạng thái "đang xử lý".
 
 ## Chạy kiểm thử nghiệm thu
 
