@@ -22,6 +22,18 @@ async def read_profile(session: AsyncSession, telegram_user_id: int) -> Principa
     return profile(employee, department)
 
 
+async def read_profile_by_id(session: AsyncSession, employee_id: int) -> Principal | None:
+    """Like `read_profile`, for the worker, which has only the ID."""
+    row = (
+        await session.execute(
+            select(Employee, Department.name)
+            .outerjoin(Department)
+            .where(Employee.id == employee_id)
+        )
+    ).one_or_none()
+    return profile(*row) if row else None
+
+
 def profile(employee: Employee, department: str | None) -> Principal:
     return Principal(
         employee.id,

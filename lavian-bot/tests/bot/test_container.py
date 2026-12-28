@@ -15,6 +15,7 @@ from lavian.db.models import MemoryCategory, MemoryItem
 from lavian.identity.service import IdentityService
 from lavian.knowledge.access import DocumentAccess
 from lavian.knowledge.search import DocumentSearch
+from lavian.knowledge.service import DocumentService
 from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
@@ -24,7 +25,7 @@ from lavian.memory.long_term.snapshots import (
     PendingForgetStore,
 )
 from lavian.memory.short_term import SessionStore
-from lavian.worker.queue import CeleryExtractionQueue
+from lavian.worker.queue import CeleryExtractionQueue, CeleryIngestionQueue
 
 
 async def test_container_wires_every_service(settings, fake_redis):
@@ -48,8 +49,12 @@ async def test_container_wires_every_service(settings, fake_redis):
             "agent_runner": AgentRunner,
             "previous_turn_forgetter": PreviousTurnForgetter,
             "extraction_queue": CeleryExtractionQueue,
+            "ingestion_queue": CeleryIngestionQueue,
+            "documents": DocumentService,
         }.items():
             assert isinstance(getattr(services, name), service_type), name
+        # One pool of threads for both.
+        assert services.extraction_queue._publisher is services.ingestion_queue._publisher
         # Blocking somebody must end their session.
         assert services.identity.on_status_changed == services.sessions.reset
         assert services.on_pending_registered == []
@@ -92,23 +97,25 @@ async def test_failed_bootstrap_stops_startup(settings, fake_redis, monkeypatch)
     await services.close()
 
 
-@pytest.mark.parametrize("failing", [None, "queue", "redis"])
-async def test_shutdown_closes_queue_redis_and_engine(settings, fake_redis, failing):
+@pytest.mark.parametrize("failing", [None, "extraction", "ingestion", "redis"])
+async def test_shutdown_closes_queues_redis_and_engine(settings, fake_redis, failing):
     services = build_container(settings, redis=fake_redis)
     app = build_application(services)
     services.redis, services.engine = AsyncMock(), AsyncMock()
-    services.extraction_queue = Mock()
-    error = RuntimeError("broken") if failing else None
-    if failing == "queue":
-        services.extraction_queue.close.side_effect = error
-    else:
-        services.redis.aclose.side_effect = error
-    if error:
+    services.extraction_queue, services.ingestion_queue = Mock(), Mock()
+    if failing:
+        close = {
+            "extraction": services.extraction_queue.close,
+            "ingestion": services.ingestion_queue.close,
+            "redis": services.redis.aclose,
+        }[failing]
+        close.side_effect = RuntimeError("broken")
         with pytest.raises(RuntimeError):
             await app.post_shutdown(app)
     else:
         await app.post_shutdown(app)
     services.extraction_queue.close.assert_called_once_with()
+    services.ingestion_queue.close.assert_called_once_with()
     services.redis.aclose.assert_awaited_once()
     services.engine.dispose.assert_awaited_once()
 
