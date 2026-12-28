@@ -10,7 +10,6 @@ from typing import Any
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from lavian.core import clock
 from lavian.core.config import Settings
 from lavian.db.engine import session_scope
 from lavian.db.models import Document as DocumentRow
@@ -18,7 +17,6 @@ from lavian.identity.repository import active_admin
 from lavian.identity.types import PermissionDenied, Principal, Role
 from lavian.knowledge import repository as repo
 from lavian.knowledge.types import (
-    RETRY_PERIOD,
     Deletion,
     Document,
     DocumentGone,
@@ -41,24 +39,15 @@ async def _require_admin(session: AsyncSession, actor: Principal) -> int:
     return actor.employee_id
 
 
-def _can_retry(row: DocumentRow) -> bool:
-    last_attempt = row.claimed_at or row.created_at
-    return (
-        row.status == DocumentStatus.FAILED
-        and row.failure == RejectReason.SYSTEM
-        and clock.now() - last_attempt <= RETRY_PERIOD
-    )
-
-
 def _to_document(row: DocumentRow, has_replacement: bool) -> Document:
     return Document(
         id=row.id,
         title=row.title,
         file_format=row.file_format,
-        scope=Scope(row.scope, tuple(row.department_ids), tuple(Role(role) for role in row.roles)),
+        scope=repo.scope_of(row),
         status=row.status,
         failure=RejectReason(row.failure) if row.failure else None,
-        can_retry=_can_retry(row),
+        can_retry=repo.can_retry(row),
         replaces_id=row.replaces_id,
         replacement_pending=has_replacement,
         uploaded_at=row.created_at,
@@ -200,7 +189,7 @@ class DocumentService:
         """
         async with session_scope(self._sessions) as session:
             row = await repo.lock_document(session, document_id)
-            if row is None or not _can_retry(row):
+            if row is None or not repo.can_retry(row):
                 await _require_admin(session, actor)
                 return False
             if row.replaces_id is None:

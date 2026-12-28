@@ -63,6 +63,12 @@ async def active_admin(session: AsyncSession, actor: Principal) -> bool:
     )
 
 
+async def is_active_admin(session: AsyncSession, employee_id: int) -> bool:
+    """Like `active_admin`, for the worker, which has only the ID."""
+    statement = select(Employee.id).where(Employee.id == employee_id, *_ACTIVE_ADMIN)
+    return await session.scalar(statement) is not None
+
+
 async def lock_employee(session: AsyncSession, uid: int) -> Employee:
     employee = await session.scalar(
         select(Employee).where(Employee.telegram_user_id == uid).with_for_update(key_share=True)

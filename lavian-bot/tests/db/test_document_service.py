@@ -3,19 +3,16 @@
 import asyncio
 import inspect
 from collections import Counter
-from contextlib import asynccontextmanager
 from datetime import timedelta
-from itertools import count
 from operator import methodcaller
 
 import pytest
 from alembic import command
-from sqlalchemy import delete, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.db.models import Document as DocumentRow
-from lavian.db.models import DocumentPassage, Employee
 from lavian.identity.types import EmployeeStatus, PermissionDenied, Principal, Role
 from lavian.knowledge.access import DocumentAccess
 from lavian.knowledge.repository import lock_count
@@ -33,6 +30,7 @@ from lavian.knowledge.types import (
     ReplacementPending,
     Scope,
 )
+from tests.db.documents import SYSTEM_FAILURE, Records, StoppingSession, wait_until_blocked
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("frozen_clock")]
 
@@ -41,70 +39,12 @@ DEPARTMENTS = Scope(DocumentScope.DEPARTMENTS, department_ids=(5, 3))
 DIRECTORS = Scope(DocumentScope.ROLES, roles=(Role.DIRECTOR,))
 SECRET = "Bảng lương ban giám đốc"
 FILE_ID = "file-id-of-telegram"
-SYSTEM_FAILURE = {"status": DocumentStatus.FAILED, "failure": RejectReason.SYSTEM.value}
 # Buttons carry up to 19 digits, which is more than a bigint can hold.
 MISSING_IDS = [-1, 0, 10**18, 2**63, 10**19 - 1]
 
 
 def upload(title="Quy định", scope=COMPANY, file_format=DocumentFormat.PDF) -> NewDocument:
     return NewDocument(title, file_format, scope, FILE_ID)
-
-
-class Records:
-    """Prepares and reads rows without the service, like the worker or another service."""
-
-    def __init__(self, sessions) -> None:
-        self._sessions = sessions
-        self._telegram_ids = count(1)
-
-    async def _add(self, row) -> int:
-        async with self._sessions.begin() as session:
-            session.add(row)
-            await session.flush()
-            return row.id
-
-    async def add_employee(self, role=Role.ADMIN) -> Principal:
-        uid, status = next(self._telegram_ids), EmployeeStatus.ACTIVE
-        employee_id = await self._add(Employee(telegram_user_id=uid, role=role, status=status))
-        return Principal(employee_id, uid, role=role, status=status)
-
-    async def change_employee(self, employee: Principal, **values) -> None:
-        async with self._sessions.begin() as session:
-            await session.execute(
-                update(Employee).where(Employee.id == employee.employee_id).values(**values)
-            )
-
-    async def add_document(self, responsible: Principal, **values) -> int:
-        """Add a document for the whole company that is ready, unless `values` say otherwise."""
-        defaults = {
-            "title": "Quy định",
-            "file_format": DocumentFormat.PDF,
-            "scope": DocumentScope.COMPANY,
-            "status": DocumentStatus.READY,
-            "responsible_id": responsible.employee_id,
-        }
-        return await self._add(DocumentRow(**defaults | values))
-
-    async def add_passage(self, document_id: int) -> None:
-        await self._add(
-            DocumentPassage(document_id=document_id, ordinal=1, content="Điều 1", embedding=[1.0])
-        )
-
-    async def change_document(self, document_id: int, **values) -> None:
-        async with self._sessions.begin() as session:
-            await session.execute(
-                update(DocumentRow).where(DocumentRow.id == document_id).values(**values)
-            )
-
-    async def documents(self) -> dict[int, dict[str, object]]:
-        """Return every column of every document."""
-        async with self._sessions() as session:
-            rows = await session.execute(select(DocumentRow.__table__))
-            return {row.id: dict(row._mapping) for row in rows}
-
-    async def documents_with_passages(self) -> set[int]:
-        async with self._sessions() as session:
-            return set(await session.scalars(select(DocumentPassage.document_id)))
 
 
 @pytest.fixture
@@ -492,38 +432,12 @@ async def test_ac20_log_has_ids_only(service, records, admin, log_capture):
     assert FILE_ID not in log_capture.text
 
 
-class StoppingSession(AsyncSession):
-    """Stops right before COMMIT, when its transaction holds all the locks that it needs."""
-
-    @asynccontextmanager
-    async def begin(self):
-        async with super().begin():
-            yield
-            await self.flush()
-            self.info["stopped"].set()
-            await self.info["released"].wait()
-
-
 async def outcome(call):
     """Return the result, or the type of the exception by which the service refuses."""
     try:
         return await call
     except (DocumentGone, DocumentLimitReached, PermissionDenied, ReplacementPending) as error:
         return type(error)
-
-
-async def wait_until_blocked(sessions, task: asyncio.Task) -> None:
-    """Return once the transaction of `task` waits for a lock that another one holds."""
-    blocked = text(
-        "SELECT count(*) FROM pg_stat_activity"
-        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
-    )
-    while True:
-        assert not task.done(), "the second transaction did not wait for the first one"
-        # A new transaction each time: the view does not change within one.
-        async with sessions() as session:
-            if await session.scalar(blocked):
-                return
 
 
 class TestTwoTransactionsAtOnce:
