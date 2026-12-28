@@ -80,9 +80,12 @@ def _find_end(text: str, start: int, file_format: DocumentFormat) -> int:
     if file_format in _LINES_ARE_WHOLE:
         boundaries = _ENDS_BY_LINE
         line_end = text.rfind("\n", start, limit) + 1
-        next_line = _line_at(text, line_end)
         # A short passage is better than a row in two parts, if the row can be kept whole at all.
-        if line_end and _is_row(next_line, file_format) and len(next_line) <= MAX_PASSAGE_CHARS:
+        if (
+            line_end
+            and len(next_line := _line_at(text, line_end)) <= MAX_PASSAGE_CHARS
+            and _is_row(next_line, file_format)
+        ):
             return line_end
     for boundary in boundaries:
         if ends := [match.end() for match in boundary.finditer(text, earliest, limit)]:
@@ -92,20 +95,22 @@ def _find_end(text: str, start: int, file_format: DocumentFormat) -> int:
 
 def _find_next_start(text: str, end: int, file_format: DocumentFormat) -> int:
     """Return where the next passage starts, at most `OVERLAP_CHARS` before `end`."""
+    # Lines are looked at only where one ends. A text without line breaks is a single line, and to
+    # go through it for every passage would take too long.
     after_line = text[end - 1] == "\n"
-    last_line = text[text.rfind("\n", 0, end - 1) + 1 : end - 1]
     # The end of a row, without the cells that say whose row it is, would mislead the reader.
-    whole_rows = after_line and _is_row(last_line, file_format)
+    whole_rows = after_line and _is_row(
+        text[text.rfind("\n", 0, end - 1) + 1 : end - 1], file_format
+    )
     start = end if whole_rows else end - OVERLAP_CHARS
     for boundary in (_LINE,) if whole_rows else (_LINE, _CELL, _SPACE):
         if match := boundary.search(text, max(0, end - OVERLAP_CHARS - 1), end - 1):
             start = match.end()
             break
-    next_line = _line_at(text, end)
     # Repeating something must not be why the next row is cut in two.
     if (
         after_line
-        and _is_row(next_line, file_format)
+        and _is_row(next_line := _line_at(text, end), file_format)
         and end + len(next_line) - start > MAX_PASSAGE_CHARS
     ):
         return end

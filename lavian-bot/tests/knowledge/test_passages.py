@@ -1,6 +1,7 @@
 """Cutting a document into passages (REQ-002 AC-7)."""
 
 import random
+import time
 
 import pytest
 
@@ -95,6 +96,15 @@ def test_blank_line_is_the_best_place_to_end():
     first = SENTENCE * 13 + "Hết phần một"
     passages = contents(f"{first}\n\n" + SENTENCE * 20, TXT)
     assert passages[0] == first
+
+
+@pytest.mark.parametrize("file_format", [TXT, DOCX])
+def test_long_text_without_line_breaks_is_split_quickly(file_format):
+    text = SENTENCE * (3_000_000 // len(SENTENCE))
+    started = time.perf_counter()
+    assert len(contents(text, file_format)) > 2500
+    # It takes about 0.2 seconds, or more than 10 if every passage goes through the whole rest.
+    assert time.perf_counter() - started < 5
 
 
 def test_number_of_an_article_is_not_a_sentence():
