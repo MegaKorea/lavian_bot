@@ -7,6 +7,7 @@ import pytest
 from docx.document import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import parse_xml
+from lxml import etree
 
 from lavian.knowledge.parsing.docx import read_docx
 from lavian.knowledge.parsing.types import Unreadable
@@ -321,15 +322,144 @@ def test_ac7_docx_article_in_a_frame_starts_a_section() -> None:
     ]
 
 
-def test_ac7_docx_heading_in_a_cell_starts_a_section() -> None:
-    style = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
-    first, second = paragraph("Lương", style), paragraph("Nghỉ phép", style)
-    # The empty cell beside it only decorates; a row of two texts is a part of a table.
-    frame = table_with(["<w:p/>", second], [paragraph("Loại", style), paragraph("Mức", style)])
-    content = read_docx(docx_with_body(first + paragraph("a") + frame + paragraph("b")))
-    assert content.sections[1:] == [
-        (("section", "Lương"), "Lương\na"),
-        (("section", "Nghỉ phép"), "Nghỉ phép\nLoại | Mức\nb"),
+HEADING = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+EMPTY = "<w:p/>"
+
+
+def bold(text: str) -> str:
+    return f"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>{text}</w:t></w:r></w:p>"
+
+
+def test_ac7_docx_heading_in_a_frame_starts_a_section() -> None:
+    # The empty cell beside it only decorates.
+    frame = table_with([EMPTY, paragraph("Nghỉ phép", HEADING)], [EMPTY, paragraph("a")])
+    body = paragraph("Lương", HEADING) + paragraph("5") + frame + paragraph("b")
+    assert read_docx(docx_with_body(body)).sections[1:] == [
+        (("section", "Lương"), "Lương\n5"),
+        (("section", "Nghỉ phép"), "Nghỉ phép\na\nb"),
+    ]
+
+
+def test_ac7_docx_bold_row_of_a_table_starts_no_section() -> None:
+    """The text after the table would name the last group of rows as its source."""
+    table = table_with(
+        [bold("Chức danh"), bold("Loại"), bold("Mức")],
+        [bold("Khối sản xuất"), EMPTY, EMPTY],
+        [paragraph("Tổ trưởng"), paragraph("A"), paragraph("70")],
+        [EMPTY, EMPTY, EMPTY],
+        [EMPTY, EMPTY, bold("50")],
+    )
+    body = bold("Phụ cấp") + table + paragraph("Trả cuối tháng")
+    text = "Chức danh | Loại | Mức\nKhối sản xuất |  | \nTổ trưởng | A | 70\n |  | 50"
+    assert read_docx(docx_with_body(body)).sections[1:] == [
+        (("section", "Phụ cấp"), f"Phụ cấp\n{text}\nTrả cuối tháng")
+    ]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        paragraph("Nghỉ phép", HEADING),
+        paragraph("Điều 5. Nghỉ phép"),
+        paragraph("ĐIỀU 5 NGHỈ PHÉP"),
+        bold("Điều 5 Nghỉ phép"),
+    ],
+)
+def test_ac7_docx_title_in_a_row_of_a_table_starts_a_section(title: str) -> None:
+    """As in Word, all that follows belongs to it, also after the table."""
+    text = "".join(etree.fromstring(f"<a {W}>{title}</a>").itertext())
+    cell = EMPTY + title + paragraph("Mười hai ngày")
+    table = table_with([paragraph("a"), paragraph("b")], [EMPTY, cell])
+    content = read_docx(docx_with_body(table + paragraph("Báo trước")))
+    assert content.sections == [
+        (("quote", "a | b"), "a | b\n"),
+        (("section", text), f"{text}\nMười hai ngày\nBáo trước"),
+    ]
+
+
+def test_ac7_docx_whole_document_in_a_cell_below_the_national_motto() -> None:
+    allowances = table_with([paragraph("Loại"), paragraph("Mức")], [bold("Khối sản xuất"), EMPTY])
+    content = (
+        paragraph("Quy định chung")
+        + paragraph("Điều 1. Lương")
+        + paragraph("Ngày 5")
+        + paragraph("Điều 2. Phụ cấp")
+        + allowances
+        + paragraph("Điều 3. Nghỉ phép")
+        + paragraph("Mười hai ngày")
+    )
+    table = table_with([paragraph("CÔNG TY ABC"), paragraph("CỘNG HOÀ XÃ HỘI")], [content])
+    body = table + paragraph("Báo trước")
+    assert read_docx(docx_with_body(body)).sections == [
+        (
+            ("quote", "CÔNG TY ABC | CỘNG HOÀ XÃ HỘI Quy định chung"),
+            "CÔNG TY ABC | CỘNG HOÀ XÃ HỘI\nQuy định chung",
+        ),
+        (("section", "Điều 1. Lương"), "Điều 1. Lương\nNgày 5"),
+        (
+            ("section", "Điều 2. Phụ cấp"),
+            "Điều 2. Phụ cấp\nLoại | Mức\nKhối sản xuất | ",
+        ),
+        (("section", "Điều 3. Nghỉ phép"), "Điều 3. Nghỉ phép\nMười hai ngày\nBáo trước"),
+    ]
+
+
+def test_ac7_docx_value_beside_a_merged_cell_starts_no_section() -> None:
+    def merged(value: str) -> str:
+        properties = f'<w:tcPr><w:vMerge w:val="{value}"/></w:tcPr>'
+        return properties + (paragraph("Đi muộn") if value == "restart" else EMPTY)
+
+    table = table_with(
+        [paragraph("Hành vi"), paragraph("Căn cứ")],
+        [merged("restart"), paragraph("Điều 113")],
+        [merged("continue"), paragraph("Điều 114")],
+    )
+    assert text_of(table + paragraph("Áp dụng từ tháng 1.")) == (
+        "Hành vi | Căn cứ\nĐi muộn | Điều 113\n | Điều 114\nÁp dụng từ tháng 1."
+    )
+
+
+def test_ac7_docx_articles_beside_an_empty_merged_cell_start_sections() -> None:
+    """No row has two texts, so the table is a frame."""
+    merged = f"<w:tcPr><w:vMerge/></w:tcPr>{EMPTY}"
+    frame = table_with([EMPTY, paragraph("Điều 1. Lương")], [merged, paragraph("Điều 2. Phép")])
+    assert [place for place, _ in read_docx(docx_with_body(frame)).sections[1:]] == [
+        ("section", "Điều 1. Lương"),
+        ("section", "Điều 2. Phép"),
+    ]
+
+
+def test_ac7_docx_labels_of_an_empty_form_start_no_section() -> None:
+    form = table_with([bold("Họ và tên"), EMPTY], [bold("Lý do nghỉ"), EMPTY])
+    assert text_of(form) == "Họ và tên\nLý do nghỉ"
+    # A row of one cell, also a merged one, is a frame around a title.
+    span = '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
+    form = table_with([span + bold("Đơn xin nghỉ")], [bold("Họ và tên"), EMPTY])
+    assert read_docx(docx_with_body(form)).sections[1:] == [
+        (("section", "Đơn xin nghỉ"), "Đơn xin nghỉ\nHọ và tên")
+    ]
+
+
+def test_ac7_docx_lone_cell_without_a_title_stays_on_one_line() -> None:
+    cell = bold("Ghi chú") + paragraph("Theo Điều 5 của Luật")
+    table = table_with([paragraph("a"), paragraph("b")], [EMPTY, cell])
+    assert text_of(table) == "a | b\n | Ghi chú Theo Điều 5 của Luật"
+
+
+def test_ac7_docx_titles_beside_other_text_start_no_section() -> None:
+    row = [paragraph("Loại", HEADING), paragraph("Mức", HEADING)]
+    assert read_docx(docx_with_body(table_with(row))).unit_count is None
+
+
+def test_ac7_docx_each_nested_table_is_judged_on_its_own() -> None:
+    data = table_with([paragraph("a"), paragraph("1")], [bold("Nhóm"), EMPTY])
+    frame = table_with([paragraph("Điều 5. Nghỉ phép")])
+    # A table with columns in a frame, then a frame in a table with columns.
+    outer = table_with([paragraph("Điều 4. Lương") + data])
+    beside = table_with([paragraph("b"), paragraph("2")], [EMPTY, frame])
+    assert read_docx(docx_with_body(outer + beside)).sections[1:] == [
+        (("section", "Điều 4. Lương"), "Điều 4. Lương\na | 1\nNhóm | \nb | 2"),
+        (("section", "Điều 5. Nghỉ phép"), "Điều 5. Nghỉ phép"),
     ]
 
 

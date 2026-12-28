@@ -305,6 +305,8 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
 ### Đọc file và chia đoạn
 - PDF: không vượt ranh giới trang. DOCX/MD: theo mục. XLSX: theo sheet. TXT: theo đoạn văn.
 - Tối đa 1.200 ký tự, cắt ở cuối đoạn hoặc cuối câu, gối 150 ký tự trong cùng trang hoặc mục.
+- Dòng của bảng (XLSX, DOCX) không quá 1.200 ký tự luôn nằm trọn trong một đoạn, và chỉ được gối trọn dòng. Dòng dài hơn thì cắt giữa hai ô.
+- Mỗi file tối đa 10.000 đoạn. Vượt → `too_long`, trước khi gọi embedding. Chỉ file gồm rất nhiều mục nhỏ mới chạm tới: không kịp trong `T`, và mỗi lần thử lại tốn tiền như lần đầu.
 - **Trang chỉ có ảnh:** trang PDF có ảnh và dưới 50 chữ cái (không đếm số và dấu câu), để dấu của máy quét và số trang không bị coi là nội dung. Chữ ít ỏi đó vẫn được nạp, nhưng thông báo nêu trang này không đọc được.
   File không có trang nào khác ngoài trang chỉ có ảnh và trang trống → `no_text`.
 - **Tiêu đề cột của XLSX:** dòng đầu tiên có từ hai ô trở lên có dữ liệu, nếu mọi ô có dữ liệu của dòng đó là chữ. Các dòng sau viết thành `tên cột: giá trị | …`; dòng phía trên (tên bảng) giữ nguyên.
@@ -313,6 +315,7 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
 - **Sheet ẩn của XLSX** bị bỏ qua, không tính vào số sheet: quản trị viên có thể không biết file có sheet đó. _Chờ người dùng xác nhận._
 - Mục của DOCX: style Heading hoặc cấp dàn bài; nếu không có thì dòng ngắn in đậm toàn bộ, hoặc bắt đầu bằng "Điều/Chương/Mục/Phần/Article/Section/Pasal/Bab" kèm số.
   Sau số phải là hết dòng, dấu chấm, dấu hai chấm hoặc gạch ngang (không phải khoảng số như "Điều 5 - 7"); nếu không, dòng phải ngắn và in đậm hoặc viết hoa toàn bộ. Nhờ vậy câu như "Điều 113 Bộ luật Lao động quy định…" không thành mục.
+  Bảng của DOCX được xét cả bảng. Không dòng nào có từ hai ô có chữ: bảng chỉ là khung, đọc như đoạn văn thường; dòng in đậm trong đó chỉ mở mục khi dòng của bảng có đúng một ô, để nhãn của biểu mẫu trống không thành mục. Ngược lại là bảng dữ liệu: mỗi dòng viết trên một dòng, ô trống giữ chỗ. Riêng dòng chỉ có một ô có chữ mà trong ô có tiêu đề (style Heading, cấp dàn bài hoặc đánh số như trên; chỉ in đậm như tên nhóm, tổng thì không tính) được đọc theo từng đoạn như khung, vì văn bản hành chính có thể đặt toàn bộ nội dung trong một ô dưới dòng tên công ty và quốc hiệu. Dòng có ô gộp dọc tiếp từ dòng trên thì không mở mục.
   Không tìm được mục nào: vị trí thuộc loại `quote`, giá trị là 60 ký tự đầu của đoạn.
 
 ### Prompt
@@ -473,6 +476,7 @@ dựng sẵn mà quên nâng giới hạn thì test báo.
 | Telegram không cho tải file | `failed/system`; thử lại vẫn lỗi thì bot mời gửi lại file |
 | Đọc file quá `DOCUMENT_PARSE_TIMEOUT_SECONDS`, quá bộ nhớ hoặc CPU; bộ đọc gặp lỗi ngoài dự kiến; tiến trình con sập giữa chừng | `failed/corrupt`, không thử lại được. Có thể là lỗi của bộ đọc, nên log `documents.parse_timeout`, `documents.parse_error` (tên lớp lỗi) hoặc `documents.parse_crash` (mã thoát), không có nội dung |
 | DOCX, XLSX vượt một giới hạn zip của ADR-014 (số mục, dung lượng sau giải nén, tỷ lệ nén của XML) | `failed/too_large`, không thử lại được |
+| File quá 1.000 trang hoặc 3.000.000 ký tự (B3), hoặc chia ra quá 10.000 đoạn | `failed/too_long`, không thử lại được, chưa gửi gì tới nhà cung cấp embedding |
 | Tiến trình con trả về nhiều hơn mức 3.000.000 ký tự có thể tạo ra (32 MB) | `failed/too_long`, không thử lại được |
 | Tiến trình con không chạy được vì phía ta: thiếu thư viện, không tạo được tiến trình, bị dừng từ bên ngoài (SIGINT, SIGTERM, Ctrl+C) | `failed/system`, thử lại được. Log `documents.parse_crash` hoặc `documents.parse_error` |
 | Một phần trang PDF chỉ có ảnh | Vẫn nạp; thông báo nêu số trang không đọc được |
@@ -730,3 +734,6 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-26 — làm rõ khối giao diện theo TASK-002-15, không đổi hành vi: `DocumentGone`, `ReplacementPending`, `Document.can_retry`
 - 2026-12-28 — làm rõ cách đọc XLSX theo TASK-002-16: ô trống giữ chỗ ở sheet không có tiêu đề cột; sheet ẩn bị bỏ qua (chờ người dùng xác nhận)
 - 2026-12-28 — làm rõ cách nhận mục của DOCX theo review TASK-002-16: điều kiện của phần đứng sau số
+- 2026-12-28 — theo review TASK-002-05: mỗi file tối đa 10.000 đoạn (`too_long`); dòng của bảng không bị cắt khi vừa một đoạn
+- 2026-12-28 — làm rõ cách đọc bảng của DOCX theo review vòng 2 của TASK-002-16: phân biệt khung với bảng dữ liệu
+- 2026-12-28 — bổ sung quy tắc bảng của DOCX theo review vòng 3 của TASK-002-16: nhãn in đậm của biểu mẫu trống, dòng có ô gộp dọc

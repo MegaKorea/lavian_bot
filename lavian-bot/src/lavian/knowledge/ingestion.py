@@ -46,12 +46,17 @@ EMBEDDING_RETRY_DELAYS: Final = (5, 15, 45)
 
 # What counts as a page in a file that has none (Q5).
 CHARS_PER_PAGE: Final = 3000
+# For one file (B3). As an estimate, it equals the 3,000,000 characters that the reader allows.
+MAX_PAGES: Final = 1000
+# For one file too. A long text has fewer, unless it consists of tiny sections, whose vectors would
+# not be ready in time, and cost the same again with every retry.
+MAX_PASSAGES: Final = 10_000
 
 # To record a failure once the time for the document is over.
 FAILURE_TIMEOUT_SECONDS: Final = 30
 # When a document that no worker has taken is sent to the queue again.
 RESEND_AFTER: Final = timedelta(minutes=5)
-# For all documents of one sweep. The next one continues.
+# For all documents of one sweep. The next sweep starts again with the oldest one.
 RESEND_TIMEOUT_SECONDS: Final = 10
 
 log = structlog.get_logger()
@@ -103,6 +108,8 @@ class IngestOutcome:
     scope: Scope
     # None if the document can be used now. After `ADMIN_REVOKED` it no longer exists.
     failure: RejectReason | None
+    # After `SYSTEM`, unless the last attempt is longer than `RETRY_PERIOD` ago.
+    can_retry: bool
     # The document that it has replaced, or would have.
     replaced_document_id: int | None
     # Pages, sheets or sections; None if there is nothing to count, or after a failure.
@@ -209,9 +216,12 @@ class DocumentIngestor:
         self, claimed: DocumentRow, document: ParsedDocument, passages: Sequence[PassageText]
     ) -> IngestOutcome | None:
         """Embed and store the passages, and put the document in the place of the old one."""
+        page_units = count_page_units(document, claimed.file_format)
+        # Before anything is sent to the provider, which costs money.
+        if page_units > MAX_PAGES or len(passages) > MAX_PASSAGES:
+            raise Rejected(RejectReason.TOO_LONG)
         texts = [text_to_embed(claimed.title, passage) for passage in passages]
         embedding = await embed_texts(self._gateway, texts)
-        page_units = count_page_units(document, claimed.file_format)
 
         async with session_scope(self._sessions) as session:
             row: DocumentRow | None
@@ -327,6 +337,7 @@ def _outcome(row: DocumentRow, failure: RejectReason | None) -> IngestOutcome:
         file_format=row.file_format,
         scope=repo.scope_of(row),
         failure=failure,
+        can_retry=repo.can_retry(row),
         replaced_document_id=row.replaces_id,
     )
 

@@ -11,11 +11,12 @@ from sqlalchemy import ColumnElement, Select, delete, exists, false, func, inser
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from lavian.core import clock
 from lavian.db.models import Document as DocumentRow
 from lavian.db.models import DocumentPassage as PassageRow
 from lavian.db.models import DocumentStatus, Role
 from lavian.knowledge.passages import PassageText
-from lavian.knowledge.types import Scope
+from lavian.knowledge.types import RETRY_PERIOD, RejectReason, Scope
 
 _MAX_BIGINT: Final = 2**63 - 1
 # Any numbers that no other advisory lock in this database uses.
@@ -25,6 +26,15 @@ _PAGES_LOCK: Final = 2_002_005
 
 def scope_of(row: DocumentRow) -> Scope:
     return Scope(row.scope, tuple(row.department_ids), tuple(Role(role) for role in row.roles))
+
+
+def can_retry(row: DocumentRow) -> bool:
+    last_attempt = row.claimed_at or row.created_at
+    return (
+        row.status == DocumentStatus.FAILED
+        and row.failure == RejectReason.SYSTEM
+        and clock.now() - last_attempt <= RETRY_PERIOD
+    )
 
 
 def _has_id(document_id: int) -> ColumnElement[bool]:

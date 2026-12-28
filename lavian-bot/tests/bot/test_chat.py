@@ -1353,14 +1353,18 @@ def tool_registry(handler):
 
 
 TOOL_CALL = LLMResult(text="", tool_calls=(ToolCall("1", "lookup", "{}"),))
+# Far above the deadlines that the tests set, so a busy machine does not fail them, and below the
+# default of 30 seconds, so a deadline that is ignored still does.
+HANG_SECONDS = 10
 
 
 async def test_ac17_deadline_covers_all_model_calls_of_a_turn(chat, settings):
-    settings.llm_timeout_seconds = 0.5
+    settings.llm_timeout_seconds = 1
     chat.use_tools(tool_registry(AsyncMock(return_value="ok")))
     for _ in range(3):
-        chat.llm.add(TOOL_CALL, delay=0.3)
-    async with asyncio.timeout(0.9):
+        chat.llm.add(TOOL_CALL, delay=0.6)
+    # Only stops a hanging test: the number of calls below shows that the deadline is shared.
+    async with asyncio.timeout(HANG_SECONDS):
         assert await chat.say("một") == [BUSY]
     await asyncio.sleep(0.4)
     assert len(chat.llm.calls) == 2 and chat.bot.texts == [BUSY]
@@ -1381,7 +1385,7 @@ async def test_ac17_hanging_step_is_cut_off(chat, settings, where):
         chat.llm.add(TOOL_CALL)
     else:
         chat.memory.relevant_for.side_effect = hang
-    async with asyncio.timeout(1):
+    async with asyncio.timeout(HANG_SECONDS):
         assert await chat.say("một") == [BUSY]
     chat.memory.relevant_for.side_effect = None
     (reply,) = await chat.say("hai")
