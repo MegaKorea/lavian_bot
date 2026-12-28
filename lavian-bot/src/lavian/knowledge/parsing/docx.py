@@ -12,7 +12,7 @@ import re
 import unicodedata
 import zipfile
 from collections.abc import Iterable, Iterator
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
@@ -85,6 +85,12 @@ _ARTICLE: Final = re.compile(
 _AFTER_NUMBER: Final = re.compile(rf"\s*(?:$|[.:]|[-\u2013\u2014](?!\s*{_NUMBER}))", re.IGNORECASE)
 
 
+class _Line(NamedTuple):
+    text: str
+    # The one whose title the line may be.
+    paragraph: _Element | None = None
+
+
 def read_docx(data: bytes) -> Content:
     """Start a section at each heading or, in a document without any, at what looks like one."""
     try:
@@ -100,11 +106,14 @@ def read_docx(data: bytes) -> Content:
     if body is None:
         raise Unreadable("corrupt")
 
-    lines = list(_lines(body))
+    lines = list(_lines(body, styles))
     for find_title in (_marked_title, _apparent_title):
         content = sections_by_heading(
-            ("" if paragraph is None else find_title(paragraph, text, styles), text)
-            for paragraph, text in lines
+            (
+                "" if line.paragraph is None else find_title(line.paragraph, line.text, styles),
+                line.text,
+            )
+            for line in lines
         )
         if content.unit_count:
             break
@@ -150,34 +159,57 @@ def _nearest(parent: _Element, *tags: str) -> Iterator[_Element]:
             yield from _nearest(child, *tags)
 
 
-def _lines(parent: _Element) -> Iterator[tuple[_Element | None, str]]:
-    """Yield each line with the paragraph whose title it may be; None if it cannot be one."""
+def _lines(parent: _Element, styles: _Styles) -> Iterator[_Line]:
     for block in _nearest(parent, _PARAGRAPH, _TABLE):
         if block.tag == _TABLE:
-            for row in _nearest(block, _ROW):
-                yield from _row_lines(row)
+            yield from _table_lines(block, styles)
             continue
-        yield block, _text(block)
+        yield _Line(_text(block), block)
         # It stands beside the text, so the text after it does not belong to a title in it.
         for box in _nearest(block, _TEXT_BOX):
-            yield from ((None, text) for _, text in _lines(box))
+            yield from (_Line(line.text) for line in _lines(box, styles))
 
 
-def _row_lines(row: _Element) -> Iterator[tuple[_Element | None, str]]:
-    """Write a row on one line. An empty cell stays, to keep the others in their columns."""
+def _table_lines(table: _Element, styles: _Styles) -> Iterator[_Line]:
+    """Write each row on one line, except where the table is only a frame around ordinary text."""
+    rows = [_read_row(row, styles) for row in _nearest(table, _ROW)]
+    is_frame = all(lone_cell is not None for _, lone_cell in rows)
+    for text, lone_cell in rows:
+        # A whole document may be in one cell, below a row with the company and the motto.
+        if lone_cell and (is_frame or _has_title(lone_cell, styles)):
+            yield from lone_cell
+        elif lone_cell != []:  # not an empty row
+            yield _Line(text)
+
+
+def _has_title(lines: list[_Line], styles: _Styles) -> bool:
+    """Bold does not count: in a table it is only the name of a group of rows, or a total."""
+    return any(
+        find_title(line.paragraph, line.text, styles)
+        for line in lines
+        if line.paragraph is not None
+        for find_title in (_marked_title, _numbered_title)
+    )
+
+
+def _read_row(row: _Element, styles: _Styles) -> tuple[str, list[_Line] | None]:
+    """Return the row on one line, and the lines of its only cell with text.
+
+    These are empty if no cell has text, and None if several have. An empty cell stays in the row,
+    to keep the others in their columns.
+    """
     texts = [""] * _columns(row, _GRID_BEFORE)
     filled = []
     for cell in _nearest(row, _CELL):
         # Read once: tables in tables would otherwise double the work at each level.
-        lines = [] if _continues_cell_above(cell) else list(_lines(cell))
-        text = " ".join(" ".join(text for _, text in lines).split())
+        lines = [] if _continues_cell_above(cell) else list(_lines(cell, styles))
+        text = " ".join(" ".join(line.text for line in lines).split())
         texts += [text, *[""] * (_columns(cell, _GRID_SPAN) - 1)]
         if text:
             filled.append(lines)
-    if len(filled) == 1:  # a frame around ordinary text, which may have titles
-        yield from filled[0]
-    elif filled:
-        yield None, " | ".join(texts)
+    if len(filled) > 1:
+        return " | ".join(texts), None
+    return " | ".join(texts), filled[0] if filled else []
 
 
 def _columns(element: _Element, path: str) -> int:
@@ -233,25 +265,31 @@ def _value(element: _Element, path: str) -> str | None:
 def _marked_title(paragraph: _Element, text: str, styles: _Styles) -> str:
     """Return the text if Word shows the paragraph in the outline of the document."""
     for element in (paragraph, *_styles_of(paragraph, _PARAGRAPH_STYLE, styles)):
-        if level := _value(element, _OUTLINE_LEVEL):
+        level = _value(element, _OUTLINE_LEVEL)
+        if level or (_value(element, _NAME) or "").lower().startswith("heading "):
             return "" if level == _BODY_LEVEL else text
-        if (_value(element, _NAME) or "").lower().startswith("heading "):
-            return text
     return ""
 
 
 def _apparent_title(paragraph: _Element, text: str, styles: _Styles) -> str:
     """Return the line if it is numbered like an article, or if it is short and all bold."""
+    if title := _numbered_title(paragraph, text, styles):
+        return title
     line = " ".join(text.split())
+    return line if len(line) <= _MAX_TITLE_CHARS and _is_bold(paragraph, styles) else ""
+
+
+def _numbered_title(paragraph: _Element, text: str, styles: _Styles) -> str:
+    line = " ".join(text.split())
+    article = _ARTICLE.match(line)
+    if not article:
+        return ""
     is_short = len(line) <= _MAX_TITLE_CHARS
-    if article := _ARTICLE.match(line):
-        # Without a separator, it may be a sentence, such as "Điều 113 Bộ luật Lao động quy định".
-        if _AFTER_NUMBER.match(line, article.end()):
-            # Without this title, the text would seem to belong to the article before.
-            return line if is_short else article[0]
-        if is_short and line.isupper():
-            return line
-    return line if is_short and _is_bold(paragraph, styles) else ""
+    if _AFTER_NUMBER.match(line, article.end()):
+        # Without this title, the text would seem to belong to the article before.
+        return line if is_short else article[0]
+    # Without a separator, it may be a sentence, such as "Điều 113 Bộ luật Lao động quy định".
+    return line if is_short and (line.isupper() or _is_bold(paragraph, styles)) else ""
 
 
 def _is_bold(paragraph: _Element, styles: _Styles) -> bool:
