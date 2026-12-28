@@ -322,6 +322,8 @@ PAGE = {"kind": "page", "value": "1"}
         "admin_revoked",
         {"sections": []},
         {"sections": [[None, ""]]},
+        {"sections": [[None, " "]]},
+        {"sections": [[None, "x" * 11]]},
         {"sections": [[None, "a\0"]]},
         {"sections": [[PAGE | {"value": "a\0"}, "x"]]},
         {"sections": [[PAGE | {"value": ""}, "x"]]},
@@ -329,13 +331,23 @@ PAGE = {"kind": "page", "value": "1"}
         {"sections": [[PAGE | {"kind": "book"}, "x"]]},
         {"unit_count": 0},
         {"unit_count": -1},
-        {"image_pages": [2, 0]},
+        {"unit_count": 2**31},
+        {"unit_count": 2, "image_pages": [0, 1]},
+        {"unit_count": 2, "image_pages": [2, 1]},
+        {"unit_count": 2, "image_pages": [1, 1]},
+        {"image_pages": [2]},
+        {"unit_count": None},
     ],
     ids=str,
 )
 async def test_answer_that_the_child_never_gives_is_refused(
-    settings: Settings, child_runs: Callable[[str], None], log_capture: LogCapture, answer: object
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    child_runs: Callable[[str], None],
+    log_capture: LogCapture,
+    answer: object,
 ) -> None:
+    monkeypatch.setattr(reader, "MAX_CHARS", 10)
     if isinstance(answer, dict):
         answer = {"sections": [[PAGE, "x"]], "unit_count": 1, "image_pages": [1]} | answer
     child_runs(f"import sys; sys.stdin.read(); sys.stdout.write({json.dumps(answer)!r})")
@@ -346,12 +358,13 @@ async def test_answer_that_the_child_never_gives_is_refused(
 
 
 async def test_answer_at_the_limits_is_accepted(
-    settings: Settings, child_runs: Callable[[str], None]
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, child_runs: Callable[[str], None]
 ) -> None:
+    monkeypatch.setattr(reader, "MAX_CHARS", 10)
     place = PAGE | {"value": "a" * 200}
-    answer = {"sections": [[place, "x"]], "unit_count": 1, "image_pages": [1]}
+    answer = {"sections": [[place, "x" * 10]], "unit_count": 2**31 - 1, "image_pages": [1, 2]}
     child_runs(f"import sys; sys.stdin.read(); sys.stdout.write({json.dumps(answer)!r})")
-    assert await text_from_child(settings) == "x"
+    assert await text_from_child(settings) == "x" * 10
 
 
 async def test_child_that_cannot_start_is_not_the_fault_of_the_file(
@@ -494,6 +507,7 @@ async def test_child_is_killed_when_the_caller_is_cancelled(
     await lifeline.broken()
 
 
+@pytest.mark.parametrize("own_group", [False, True], ids=["same-group", "own-group"])
 async def test_process_that_the_child_started_does_not_block_the_reading(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
@@ -501,23 +515,27 @@ async def test_process_that_the_child_started_does_not_block_the_reading(
     started: asyncio.Queue[Process],
     skip_time: Callable[[float], None],
     lifeline: Lifeline,
+    own_group: bool,
 ) -> None:
-    """It keeps the output open after the child itself has ended."""
+    """It keeps the input and the output open after the child itself has ended."""
     monkeypatch.setattr(reader, "_END_SECONDS", 0.5)
     grandchild = f"{lifeline.open}; line.recv(1)"
     child_runs(
-        "import subprocess, sys; sys.stdin.buffer.read(); "
-        f"subprocess.Popen([sys.executable, '-c', {grandchild!r}], stdout=sys.stdout)"
+        f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {grandchild!r}],"
+        f" stdin=sys.stdin, stdout=sys.stdout, start_new_session={own_group})"
     )
-    reading = asyncio.create_task(text_from_child(settings))
-    await soon(started.get())
+    reading = asyncio.create_task(text_from_child(settings, LONG_FILE))
+    process = await soon(started.get())
     await lifeline.opened()
 
     skip_time(settings.document_parse_timeout_seconds)
     with pytest.raises(Rejected) as caught:
         await soon(reading)
     assert caught.value.reason is RejectReason.CORRUPT
-    if sys.platform != "win32":
+    assert process.stdin is not None
+    assert process.stdin.transport.get_write_buffer_size() == 0
+    # Only a process in the same group is killed. The other one ends with the lifeline.
+    if sys.platform != "win32" and not own_group:
         await lifeline.broken()
 
 
