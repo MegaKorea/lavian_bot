@@ -13,6 +13,9 @@ from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDe
 from lavian.db.engine import create_engine, create_session_factory
 from lavian.identity.service import IdentityService
 from lavian.identity.types import PendingAccount
+from lavian.knowledge.access import DocumentAccess
+from lavian.knowledge.search import DocumentSearch
+from lavian.llm.embeddings import LiteLLMEmbeddingGateway
 from lavian.llm.litellm_gateway import LiteLLMGateway
 from lavian.memory.long_term.enqueue import ExtractionQueue
 from lavian.memory.long_term.forget import PreviousTurnForgetter
@@ -44,6 +47,7 @@ class Container:
     snapshots: ExtractionSnapshotStore
     memory_lock: MemoryWriteLock
     pending_forget: PendingForgetStore
+    document_access: DocumentAccess
     agent_runner: AgentRunner
     previous_turn_forgetter: PreviousTurnForgetter
     extraction_queue: ExtractionQueue
@@ -76,6 +80,9 @@ def build_container(
     snapshots = ExtractionSnapshotStore(redis, settings)
     memory_lock = MemoryWriteLock(redis, settings)
     pending_forget = PendingForgetStore(redis)
+    documents = None
+    if settings.documents_enabled:
+        documents = DocumentSearch(LiteLLMEmbeddingGateway(settings), factory, settings)
     return Container(
         settings=settings,
         redis=redis,
@@ -91,7 +98,9 @@ def build_container(
         snapshots=snapshots,
         memory_lock=memory_lock,
         pending_forget=pending_forget,
-        agent_runner=AgentRunner(LiteLLMGateway(settings), memory, settings),
+        # Also without the search: an open conversation may still hold an answer from documents.
+        document_access=DocumentAccess(factory),
+        agent_runner=AgentRunner(LiteLLMGateway(settings), memory, settings, documents=documents),
         previous_turn_forgetter=PreviousTurnForgetter(
             sessions, snapshots, memory, memory_lock, pending_forget
         ),

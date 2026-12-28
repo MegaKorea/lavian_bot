@@ -6,12 +6,15 @@ import pytest
 from telegram.ext import AIORateLimiter
 
 from lavian.agent.runner import AgentRunner
+from lavian.bot import container as container_module
 from lavian.bot.app import build_application
 from lavian.bot.commands import CommandRegistry
 from lavian.bot.container import build_container
 from lavian.core.guards import AnonThrottle, RateLimiter, StartLimiter, UpdateDeduper, UserLock
 from lavian.db.models import MemoryCategory, MemoryItem
 from lavian.identity.service import IdentityService
+from lavian.knowledge.access import DocumentAccess
+from lavian.knowledge.search import DocumentSearch
 from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import (
@@ -41,6 +44,7 @@ async def test_container_wires_every_service(settings, fake_redis):
             "memory_lock": MemoryWriteLock,
             "pending_forget": PendingForgetStore,
             "registry": CommandRegistry,
+            "document_access": DocumentAccess,
             "agent_runner": AgentRunner,
             "previous_turn_forgetter": PreviousTurnForgetter,
             "extraction_queue": CeleryExtractionQueue,
@@ -51,6 +55,18 @@ async def test_container_wires_every_service(settings, fake_redis):
         assert services.on_pending_registered == []
     finally:
         await services.close()
+
+
+@pytest.mark.parametrize("model", [None, "", "openai/text-embedding-3-small"])
+async def test_agent_can_search_only_with_an_embedding_model(
+    settings, fake_redis, monkeypatch, model
+):
+    settings.embedding_model = model
+    runner = Mock(wraps=AgentRunner)
+    monkeypatch.setattr(container_module, "AgentRunner", runner)
+    await build_container(settings, redis=fake_redis).close()
+    documents = runner.call_args.kwargs["documents"]
+    assert isinstance(documents, DocumentSearch) if model else documents is None
 
 
 async def test_application_lifecycle(settings, fake_redis, monkeypatch):

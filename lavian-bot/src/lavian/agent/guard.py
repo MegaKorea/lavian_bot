@@ -5,9 +5,17 @@ from typing import Final, Literal
 
 import structlog
 
+from lavian.agent.citations import remove_marks
 from lavian.agent.context import LanguageContext
-from lavian.agent.prompts import CANARY, DATA_TAGS, MEMORY_TAG, PROFILE_TAG, STATIC_PROMPT
-from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
+from lavian.agent.prompts import (
+    CANARY,
+    DATA_TAGS,
+    DOCUMENTS_PROMPT,
+    MEMORY_TAG,
+    PROFILE_TAG,
+    STATIC_PROMPT,
+)
+from lavian.agent.tools.built_in import RESERVED_TOOL_NAMES
 from lavian.core.text import clean_for_values, normalize_for_matching, strip_diacritics
 from lavian.i18n.detect import guess_language
 from lavian.i18n.translate import t
@@ -43,7 +51,7 @@ _TAG_SPELLINGS: Final = (
 )
 # The separator is required: "set reply language" is ordinary text.
 _TOOL_NAME: Final = re.compile(
-    "|".join(BUILT_IN_TOOL_NAMES).replace("_", r"[-_\u2010-\u2015\u2212]+")
+    "|".join(RESERVED_TOOL_NAMES).replace("_", r"[-_\u2010-\u2015\u2212]+")
 )
 _RULE_CODE: Final = re.compile(
     "|".join(
@@ -76,7 +84,13 @@ def _windows(view: str) -> frozenset[str]:
     return frozenset(view[start : start + MIN_OVERLAP_CHARS] for start in range(count))
 
 
-_PROMPT_WINDOWS: Final = tuple(map(_windows, _overlap_views(STATIC_PROMPT)))
+# Of both prompts, whichever is in use. The marks have left an answer before it gets here, and with
+# them those that the second prompt explains.
+_PROMPTS: Final = (STATIC_PROMPT, DOCUMENTS_PROMPT, remove_marks(DOCUMENTS_PROMPT))
+_PROMPT_WINDOWS: Final = tuple(
+    frozenset().union(*map(_windows, views))
+    for views in zip(*map(_overlap_views, _PROMPTS), strict=True)
+)
 
 
 def guard_output(reply: str, user_text: str, lang: LanguageContext) -> tuple[str, bool]:
