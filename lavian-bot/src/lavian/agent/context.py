@@ -37,7 +37,7 @@ class LanguageContext:
 
 # Letters by category, but shown as blank space.
 _HANGUL_FILLERS: Final = frozenset("\u115f\u1160\u3164\uffa0")
-# The patterns run on `_tag_view`, where every reserved name is plain lower-case ASCII.
+# The patterns run on `simplified_view`, where every reserved name is plain lower-case ASCII.
 _NAME_SEPARATORS: Final = r"[\s_.\-]*"
 _RESERVED_NAMES: Final = "|".join(
     _NAME_SEPARATORS.join(tag.replace("_", "")) for tag in RESERVED_TAGS
@@ -89,7 +89,7 @@ def neutralize_reserved_tags(text: str) -> str:
     Tags disguised by case, white space, separators, diacritics, invisible characters or
     full-width forms count too.
     """
-    view, positions = _tag_view(text)
+    view, positions = simplified_view(text)
     escapes: dict[int, str] = {}
     for match in _RESERVED_TAG.finditer(view):
         escapes[positions[match.start()]] = "&lt;"
@@ -100,10 +100,11 @@ def neutralize_reserved_tags(text: str) -> str:
     return "".join(escapes.get(index, char) for index, char in enumerate(text))
 
 
-def _tag_view(text: str) -> tuple[str, Sequence[int]]:
+def simplified_view(text: str) -> tuple[str, Sequence[int]]:
     """Return a simplified text and, for each of its characters, the position in ``text``.
 
-    Marks, format and control characters and Hangul fillers are dropped, as they are invisible.
+    Combining marks, format and control characters and Hangul fillers are dropped, as they are
+    invisible.
     """
     if text.isascii() and text.isprintable():
         return text.lower(), range(len(text))
