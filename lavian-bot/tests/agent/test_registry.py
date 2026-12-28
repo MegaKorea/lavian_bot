@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from lavian.agent.tools.built_in import BUILT_IN_TOOL_NAMES
 from lavian.agent.tools.registry import ToolRegistry, ToolSpec
+from lavian.agent.tools.search_documents import SEARCH_COMPANY_DOCUMENTS
 from lavian.identity.types import EmployeeStatus, Permission, Role
 from tests.agent.factories import PRINCIPAL
 
@@ -77,6 +78,12 @@ def test_name_of_a_built_in_tool_rejected(registry, name):
     with pytest.raises(ValueError, match=name):
         registry.register(spec(name))
     assert names(registry, PRINCIPAL) == ["weather"]
+
+
+def test_name_of_the_document_search_rejected(registry):
+    """Also when documents are turned off: they may be turned on later."""
+    with pytest.raises(ValueError, match=SEARCH_COMPANY_DOCUMENTS):
+        registry.register(spec(SEARCH_COMPANY_DOCUMENTS))
 
 
 def test_schema_describes_the_arguments():
