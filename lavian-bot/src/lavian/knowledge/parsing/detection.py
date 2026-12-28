@@ -1,6 +1,7 @@
 """Checks what a file really is, and what it would unpack to, before anything reads it (ADR-014)."""
 
 import io
+import re
 import zipfile
 from typing import Final
 
@@ -18,7 +19,11 @@ _OLE_ENCRYPTED: Final = "EncryptedPackage".encode("utf-16-le")
 # Set for a part of an archive that needs a password.
 _ENCRYPTED_ENTRY: Final = 0x1
 
-_MAIN_PARTS: Final = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml"}
+# Some programs, such as Word on the web, add a number.
+_MAIN_PARTS: Final = {
+    "docx": re.compile(r"word/document\d*\.xml"),
+    "xlsx": re.compile(r"xl/workbook\d*\.xml"),
+}
 
 MAX_ZIP_ENTRIES: Final = 5_000
 MAX_UNPACKED_BYTES: Final = 200 * 1024 * 1024
@@ -37,7 +42,7 @@ def check_content(data: bytes, file_format: str) -> None:
         raise Unreadable("wrong_format")
 
 
-def _check_office_file(data: bytes, main_part: str) -> None:
+def _check_office_file(data: bytes, main_part: re.Pattern[str]) -> None:
     if data.startswith(_OLE_MARK) and _OLE_ENCRYPTED in data:
         raise Unreadable("encrypted")
     if not data.startswith(_ZIP_MARK):
@@ -47,7 +52,7 @@ def _check_office_file(data: bytes, main_part: str) -> None:
         entries = zipfile.ZipFile(io.BytesIO(data)).infolist()
     except (zipfile.BadZipFile, NotImplementedError, UnicodeDecodeError):
         raise Unreadable("corrupt") from None
-    if main_part not in {entry.filename for entry in entries}:
+    if not any(main_part.fullmatch(entry.filename) for entry in entries):
         raise Unreadable("wrong_format")
     if any(entry.flag_bits & _ENCRYPTED_ENTRY for entry in entries):
         raise Unreadable("encrypted")

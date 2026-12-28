@@ -20,6 +20,9 @@ from lavian.knowledge.parsing.types import Content, Kind, Unreadable, quote
 
 # "module:function" for each `DocumentFormat`. Only the module of the given format is loaded.
 READERS: Final[dict[str, str]] = {
+    "pdf": "lavian.knowledge.parsing.pdf:read_pdf",
+    "docx": "lavian.knowledge.parsing.docx:read_docx",
+    "xlsx": "lavian.knowledge.parsing.xlsx:read_xlsx",
     "txt": "lavian.knowledge.parsing.text:read_txt",
     "md": "lavian.knowledge.parsing.text:read_md",
 }
