@@ -1,17 +1,30 @@
-"""Queries on `documents` for administrators. The caller checks their rights and commits."""
+"""Queries on `documents` for administrators and for the worker.
 
+The caller checks the rights and commits.
+"""
+
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Final
 
-from sqlalchemy import ColumnElement, Select, delete, exists, false, func, select
+from sqlalchemy import ColumnElement, Select, delete, exists, false, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from lavian.db.models import Document as DocumentRow
-from lavian.db.models import DocumentStatus
+from lavian.db.models import DocumentPassage as PassageRow
+from lavian.db.models import DocumentStatus, Role
+from lavian.knowledge.passages import PassageText
+from lavian.knowledge.types import Scope
 
 _MAX_BIGINT: Final = 2**63 - 1
-# Any number that no other advisory lock in this database uses.
+# Any numbers that no other advisory lock in this database uses.
 _COUNT_LOCK: Final = 2_002_015
+_PAGES_LOCK: Final = 2_002_005
+
+
+def scope_of(row: DocumentRow) -> Scope:
+    return Scope(row.scope, tuple(row.department_ids), tuple(Role(role) for role in row.roles))
 
 
 def _has_id(document_id: int) -> ColumnElement[bool]:
@@ -95,6 +108,98 @@ async def lock_count(session: AsyncSession) -> int:
         )
     )
     return total or 0
+
+
+async def lock_page_total(session: AsyncSession, *, without: int | None) -> int:
+    """Return how many pages the documents in use have, not counting the document `without`.
+
+    Whoever adds pages must call this first. As with `lock_count`, documents must be locked
+    before. The lock is another one, so that administrators need not wait while the passages of a
+    long document are stored.
+    """
+    await session.execute(select(func.pg_advisory_xact_lock(_PAGES_LOCK)))
+    total = await session.scalar(
+        select(func.sum(DocumentRow.page_units)).where(
+            DocumentRow.status == DocumentStatus.READY, DocumentRow.id.is_distinct_from(without)
+        )
+    )
+    return total or 0
+
+
+async def claim(session: AsyncSession, document_id: int, now: datetime) -> DocumentRow | None:
+    """Mark the document as taken at `now`; None if there is nothing to do or somebody has it."""
+    return await session.scalar(
+        update(DocumentRow)
+        .where(
+            _has_id(document_id),
+            DocumentRow.status == DocumentStatus.PROCESSING,
+            DocumentRow.claimed_at.is_(None),
+        )
+        .values(claimed_at=now)
+        .returning(DocumentRow)
+    )
+
+
+async def read_unclaimed(session: AsyncSession, created_before: datetime) -> Sequence[int]:
+    """Return the documents that no worker has taken, oldest first."""
+    ids = await session.scalars(
+        select(DocumentRow.id)
+        .where(
+            DocumentRow.status == DocumentStatus.PROCESSING,
+            DocumentRow.claimed_at.is_(None),
+            DocumentRow.created_at < created_before,
+        )
+        .order_by(DocumentRow.created_at, DocumentRow.id)
+    )
+    return ids.all()
+
+
+async def lock_abandoned(session: AsyncSession, claimed_before: datetime) -> Sequence[DocumentRow]:
+    """Lock the documents that a worker took and never finished, except those locked by others."""
+    rows = await session.scalars(
+        select(DocumentRow)
+        .where(
+            DocumentRow.status == DocumentStatus.PROCESSING, DocumentRow.claimed_at < claimed_before
+        )
+        .order_by(DocumentRow.id)
+        .with_for_update(skip_locked=True)
+    )
+    return rows.all()
+
+
+async def delete_old_failures(session: AsyncSession, attempted_before: datetime) -> Sequence[int]:
+    """Delete documents that failed long ago, except those locked by others. Return their IDs."""
+    last_attempt = func.coalesce(DocumentRow.claimed_at, DocumentRow.created_at)
+    old = (
+        select(DocumentRow.id)
+        .where(DocumentRow.status == DocumentStatus.FAILED, last_attempt < attempted_before)
+        .with_for_update(skip_locked=True)
+    )
+    ids = (await session.scalars(old)).all()
+    if ids:
+        await session.execute(delete(DocumentRow).where(DocumentRow.id.in_(ids)))
+    return ids
+
+
+async def add_passages(
+    session: AsyncSession,
+    document_id: int,
+    passages: Sequence[PassageText],
+    vectors: Sequence[list[float]],
+) -> None:
+    """Store the passages, in this order, with the vector of each."""
+    rows = [
+        {
+            "document_id": document_id,
+            "ordinal": ordinal,
+            "place_kind": passage.place.kind.value if passage.place else None,
+            "place": passage.place.value if passage.place else None,
+            "content": passage.content,
+            "embedding": vector,
+        }
+        for ordinal, (passage, vector) in enumerate(zip(passages, vectors, strict=True), start=1)
+    ]
+    await session.execute(insert(PassageRow), rows)
 
 
 async def delete_document(session: AsyncSession, document_id: int) -> None:

@@ -63,6 +63,7 @@ def test_config_loads_defaults_from_env() -> None:
         "memory_retention_blocked_days": 90,
         "document_parse_timeout_seconds": 240,
         "document_parse_memory_mb": 1024,
+        "document_process_timeout_seconds": 600,
         "documents_max_count": 500,
         "documents_max_pages": 10_000,
         "timezone": "Asia/Ho_Chi_Minh",

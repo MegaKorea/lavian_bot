@@ -55,7 +55,7 @@ def _to_document(row: DocumentRow, has_replacement: bool) -> Document:
         id=row.id,
         title=row.title,
         file_format=row.file_format,
-        scope=Scope(row.scope, tuple(row.department_ids), tuple(Role(role) for role in row.roles)),
+        scope=repo.scope_of(row),
         status=row.status,
         failure=RejectReason(row.failure) if row.failure else None,
         can_retry=_can_retry(row),
