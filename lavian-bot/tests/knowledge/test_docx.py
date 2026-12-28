@@ -404,6 +404,42 @@ def test_ac7_docx_whole_document_in_a_cell_below_the_national_motto() -> None:
     ]
 
 
+def test_ac7_docx_value_beside_a_merged_cell_starts_no_section() -> None:
+    def merged(value: str) -> str:
+        properties = f'<w:tcPr><w:vMerge w:val="{value}"/></w:tcPr>'
+        return properties + (paragraph("Đi muộn") if value == "restart" else EMPTY)
+
+    table = table_with(
+        [paragraph("Hành vi"), paragraph("Căn cứ")],
+        [merged("restart"), paragraph("Điều 113")],
+        [merged("continue"), paragraph("Điều 114")],
+    )
+    assert text_of(table + paragraph("Áp dụng từ tháng 1.")) == (
+        "Hành vi | Căn cứ\nĐi muộn | Điều 113\n | Điều 114\nÁp dụng từ tháng 1."
+    )
+
+
+def test_ac7_docx_articles_beside_an_empty_merged_cell_start_sections() -> None:
+    """No row has two texts, so the table is a frame."""
+    merged = f"<w:tcPr><w:vMerge/></w:tcPr>{EMPTY}"
+    frame = table_with([EMPTY, paragraph("Điều 1. Lương")], [merged, paragraph("Điều 2. Phép")])
+    assert [place for place, _ in read_docx(docx_with_body(frame)).sections[1:]] == [
+        ("section", "Điều 1. Lương"),
+        ("section", "Điều 2. Phép"),
+    ]
+
+
+def test_ac7_docx_labels_of_an_empty_form_start_no_section() -> None:
+    form = table_with([bold("Họ và tên"), EMPTY], [bold("Lý do nghỉ"), EMPTY])
+    assert text_of(form) == "Họ và tên\nLý do nghỉ"
+    # A row of one cell, also a merged one, is a frame around a title.
+    span = '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>'
+    form = table_with([span + bold("Đơn xin nghỉ")], [bold("Họ và tên"), EMPTY])
+    assert read_docx(docx_with_body(form)).sections[1:] == [
+        (("section", "Đơn xin nghỉ"), "Đơn xin nghỉ\nHọ và tên")
+    ]
+
+
 def test_ac7_docx_lone_cell_without_a_title_stays_on_one_line() -> None:
     cell = bold("Ghi chú") + paragraph("Theo Điều 5 của Luật")
     table = table_with([paragraph("a"), paragraph("b")], [EMPTY, cell])
