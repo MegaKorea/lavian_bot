@@ -39,7 +39,7 @@ _LOOK_ALIKES: Final = str.maketrans(
 # The parts of a mark, as they are written in `_view`.
 _DASHES: Final = r"\-\u2010-\u2015\u2212"
 _SOURCE: Final = r"s\s*\d++(?:\b|(?=s\s*\d))"
-_AND: Final = r"\b(?:va|and|dan)\b"
+_AND: Final = r"\b(?:va|and|dan|hoac|or|atau)\b"
 _SOURCE_LIST: Final = rf"{_SOURCE}(?:(?:[\s,;|/&+{_DASHES}]*+|\s*{_AND}\s*){_SOURCE})*+"
 _NOT_FOUND: Final = rf"\bnot[\s_{_DASHES}]*found\b"
 _WORD: Final = r"\b(?:general|ask)\b"
@@ -56,11 +56,11 @@ _BRACKET: Final = re.compile(
     rf"|(?P<closed>{_CLOSE}))?"
     rf"(?(nested)(?:\s*{_CLOSE})?)"
 )
-# `count[s1]` and `sheet["S1"]` are code. It looks at the text itself, where the case is kept, and
-# leaves no room for a second bracket, which could hide a mark.
-_INDEX: Final = re.compile(
-    r"[\w\])]\[(?:\s*s\s*\d|\s*(?:general|ask)\s*\]|([\"'])(?i:s\d+|general|ask)\1\])", re.ASCII
-)
+# An answer may contain code, which has to stay as it is: `count[s1]` and `["general", "S1"]`.
+# The first pattern looks at the answer itself, where the case is kept, and the second at a match.
+_INDEX: Final = re.compile(r"[\w\])]\[\s*(?:s\s*\d|(?:general|ask)\s*\])", re.ASCII)
+# No bracket after the quote: it could belong to a mark.
+_QUOTED: Final = re.compile(rf"[\s{re.escape(_OPENING)}]*[\"'][^{re.escape(_OPENING)}]*")
 # In "[S3, sheet S1]" only the first one is a source: another one has to start a part of the list.
 _LISTED_SOURCES: Final = re.compile(rf"(?:^|[,;|]|{_AND})\s*{_SOURCE_LIST}")
 _SOURCES: Final = re.compile(_SOURCE)
@@ -135,8 +135,11 @@ def read_marks(answer: str) -> Marks:
 
 
 def neutralize_marks(text: str) -> str:
-    """Put every mark in round brackets, so that it is no longer one, and change nothing else."""
-    return _use_round_brackets(text)
+    """Put every mark of a document in round brackets, so that it is no longer one.
+
+    What would be code in an answer is changed too: "x[s1]" can pass for a mark in a document.
+    """
+    return _use_round_brackets(text, keep_code=False)
 
 
 def remove_marks(answer: str) -> str:
@@ -263,10 +266,13 @@ def _view(text: str) -> tuple[str, Sequence[int]]:
     return view.translate(_LOOK_ALIKES), positions
 
 
-def _find_marks(text: str, *, numbers: bool = False) -> tuple[list[re.Match[str]], Sequence[int]]:
+def _find_marks(
+    text: str, *, keep_code: bool = True, numbers: bool = False
+) -> tuple[list[re.Match[str]], Sequence[int]]:
     """Return the marks as matches in `_view`, and the position in ``text`` of its characters.
 
-    With ``numbers``, a number in square brackets that the model wrote itself counts too.
+    With ``keep_code``, marks that are code are left out. With ``numbers``, a number in square
+    brackets that the model wrote itself counts too.
     """
     view, positions = _view(text)
     marks: list[re.Match[str]] = []
@@ -275,11 +281,13 @@ def _find_marks(text: str, *, numbers: bool = False) -> tuple[list[re.Match[str]
         start = positions[match.start()]
         if not (_is_mark(match) or (numbers and match["number"])):
             continue
-        # Right after another mark it is one as well: "[s1][s2]".
-        if start != end and _INDEX.match(text, start - 1):
+        # Right after another mark there is no index: "[s1][s2]".
+        index = start != end and _INDEX.match(text, start - 1)
+        if keep_code and (index or _QUOTED.fullmatch(match[0])):
             continue
         marks.append(match)
-        end = positions[match.end() - 1] + 1
+        if _is_mark(match):
+            end = positions[match.end() - 1] + 1
     return marks, positions
 
 
@@ -296,9 +304,9 @@ def _source_numbers(mark: re.Match[str]) -> list[str]:
     return [source[1:].strip().lstrip("0") for source in _SOURCES.findall(listed)]
 
 
-def _use_round_brackets(text: str, *, numbers: bool = False) -> str:
+def _use_round_brackets(text: str, *, keep_code: bool = True, numbers: bool = False) -> str:
     """Return the text, just as long, with round brackets in every mark."""
-    marks, positions = _find_marks(text, numbers=numbers)
+    marks, positions = _find_marks(text, keep_code=keep_code, numbers=numbers)
     chars = list(text)
     for mark in marks:
         for index, char in enumerate(mark[0], start=mark.start()):
