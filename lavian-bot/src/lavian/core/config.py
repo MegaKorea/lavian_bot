@@ -109,6 +109,10 @@ class Settings(LogSettings):
     memory_extract_timeout_seconds: PositiveInt = 45
     memory_retention_blocked_days: PositiveInt = 90
 
+    # Reading an uploaded document. Only Linux has the memory limit, and Python needs a part of it.
+    document_parse_timeout_seconds: PositiveInt = 240
+    document_parse_memory_mb: int = Field(default=1024, ge=256)
+
     # Company documents, all together. A file without pages counts by its length.
     documents_max_count: PositiveInt = 500
     documents_max_pages: PositiveInt = 10_000

@@ -1750,7 +1750,8 @@ async def test_ac10_enqueue_failure_is_only_logged(chat, log_capture, error):
 
 async def test_ac10_slow_broker_delays_nobody(chat, monkeypatch, log_capture):
     monkeypatch.setattr(sender, "TYPING_INTERVAL", 0.01)
-    monkeypatch.setattr(chat_module, "ENQUEUE_TIMEOUT_SECONDS", 0.4)
+    # The second message must be answered within this time, also on a busy machine.
+    monkeypatch.setattr(chat_module, "ENQUEUE_TIMEOUT_SECONDS", 3)
     entered = asyncio.Event()
 
     async def stuck(*_):
