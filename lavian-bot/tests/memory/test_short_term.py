@@ -2,7 +2,7 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ from redis.exceptions import WatchError
 from lavian.core.config import Settings
 from lavian.i18n.types import Lang
 from lavian.memory import short_term
-from lavian.memory.short_term import Session, SessionStore, TurnRef
+from lavian.memory.short_term import Session, SessionMessage, SessionStore, TurnRef
 from tests.conftest import FrozenClock, LogCapture
 
 ALICE = 1
@@ -83,6 +83,17 @@ async def test_stored_format_matches_design(
             {"role": "user", "content": "chào", "ts": "2026-01-01T00:00:00+07:00", "turn": 1}
         ],
     }
+
+
+def test_document_ids_are_stored_only_when_there_are_any() -> None:
+    message = SessionMessage(
+        role="assistant", content="vâng", ts=datetime(2026, 1, 1, tzinfo=UTC), turn=1
+    )
+    assert "document_ids" not in message.model_dump_json()
+    assert SessionMessage.model_validate_json(message.model_dump_json()) == message
+    based_on_documents = message.model_copy(update={"document_ids": (3, 1)})
+    stored = based_on_documents.model_dump_json()
+    assert SessionMessage.model_validate_json(stored) == based_on_documents
 
 
 async def test_ac7_session_expires_after_idle_timeout(

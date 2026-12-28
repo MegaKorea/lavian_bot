@@ -10,7 +10,7 @@ import pytest
 import lavian.agent
 
 AGENT_DIR = Path(lavian.agent.__file__).parent
-MODULES = ("prompts", "context", "guard", "citations", "tools.search_documents")
+MODULES = ("prompts", "context", "guard", "citations", "answer_check", "tools.search_documents")
 # Redis and SQLAlchemy are left out on purpose: the shared types the context is built from
 # (`memory.short_term.Session`, `identity.types`, `memory.long_term.types`) load them.
 BANNED = ("langgraph", "sqlalchemy", "telegram", "celery", "lavian.bot", "lavian.llm.gateway")

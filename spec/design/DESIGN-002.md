@@ -315,6 +315,7 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
 - **Sheet ẩn của XLSX** bị bỏ qua, không tính vào số sheet: quản trị viên có thể không biết file có sheet đó. _Chờ người dùng xác nhận._
 - Mục của DOCX: style Heading hoặc cấp dàn bài; nếu không có thì dòng ngắn in đậm toàn bộ, hoặc bắt đầu bằng "Điều/Chương/Mục/Phần/Article/Section/Pasal/Bab" kèm số.
   Sau số phải là hết dòng, dấu chấm, dấu hai chấm hoặc gạch ngang (không phải khoảng số như "Điều 5 - 7"); nếu không, dòng phải ngắn và in đậm hoặc viết hoa toàn bộ. Nhờ vậy câu như "Điều 113 Bộ luật Lao động quy định…" không thành mục.
+  Bảng của DOCX được xét cả bảng. Không dòng nào có từ hai ô có chữ: bảng chỉ là khung, đọc như đoạn văn thường; dòng in đậm trong đó chỉ mở mục khi dòng của bảng có đúng một ô, để nhãn của biểu mẫu trống không thành mục. Ngược lại là bảng dữ liệu: mỗi dòng viết trên một dòng, ô trống giữ chỗ. Riêng dòng chỉ có một ô có chữ mà trong ô có tiêu đề (style Heading, cấp dàn bài hoặc đánh số như trên; chỉ in đậm như tên nhóm, tổng thì không tính) được đọc theo từng đoạn như khung, vì văn bản hành chính có thể đặt toàn bộ nội dung trong một ô dưới dòng tên công ty và quốc hiệu. Dòng có ô gộp dọc tiếp từ dòng trên thì không mở mục.
   Không tìm được mục nào: vị trí thuộc loại `quote`, giá trị là 60 ký tự đầu của đoạn.
 
 ### Prompt
@@ -734,3 +735,5 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-28 — làm rõ cách đọc XLSX theo TASK-002-16: ô trống giữ chỗ ở sheet không có tiêu đề cột; sheet ẩn bị bỏ qua (chờ người dùng xác nhận)
 - 2026-12-28 — làm rõ cách nhận mục của DOCX theo review TASK-002-16: điều kiện của phần đứng sau số
 - 2026-12-28 — theo review TASK-002-05: mỗi file tối đa 10.000 đoạn (`too_long`); dòng của bảng không bị cắt khi vừa một đoạn
+- 2026-12-28 — làm rõ cách đọc bảng của DOCX theo review vòng 2 của TASK-002-16: phân biệt khung với bảng dữ liệu
+- 2026-12-28 — bổ sung quy tắc bảng của DOCX theo review vòng 3 của TASK-002-16: nhãn in đậm của biểu mẫu trống, dòng có ô gộp dọc
