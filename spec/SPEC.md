@@ -61,7 +61,7 @@ _Generated 2026-12-28 — do not edit between the markers._
 | [TASK-002-07](tasks/TASK-002-07.md) | Hội thoại nạp tài liệu: trạng thái, nút, văn bản | lavian-bot | M | TASK-002-06, TASK-002-15 | `pending` |
 | [TASK-002-08](tasks/TASK-002-08.md) | Lệnh /docs: danh sách, đổi phạm vi, xoá, thử lại | lavian-bot | M | TASK-002-14 | `pending` |
 | [TASK-002-09](tasks/TASK-002-09.md) | Agent: công cụ tìm tài liệu, hai bản prompt và kiểm nguồn bằng mã | lavian-bot | M | TASK-001-31, TASK-002-03, TASK-002-17 | `done` |
-| [TASK-002-10](tasks/TASK-002-10.md) | Nối hỏi đáp tài liệu vào chat: ghi nguồn, bộ nhớ dài hạn, nhật ký | lavian-bot | M | TASK-002-09 | `implemented` |
+| [TASK-002-10](tasks/TASK-002-10.md) | Nối hỏi đáp tài liệu vào chat: ghi nguồn, bộ nhớ dài hạn, nhật ký | lavian-bot | M | TASK-002-09 | `reviewed` |
 | [TASK-002-11](tasks/TASK-002-11.md) | Nghiệm thu end-to-end REQ-002 với model và Telegram giả (CI) | lavian-bot | M | TASK-002-08, TASK-002-10 | `pending` |
 | [TASK-002-12](tasks/TASK-002-12.md) | Bộ eval tài liệu: câu có đáp án, không có đáp án, ngoài quyền | lavian-bot | M | TASK-002-05, TASK-002-10 | `pending` |
 | [TASK-002-13](tasks/TASK-002-13.md) | Chạy thật: Docker, bot dev, model và embedding thật | lavian-bot | S | TASK-002-11, TASK-002-12 | `pending` |
