@@ -7,11 +7,12 @@ the conversation against the rights in PostgreSQL.
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import DEFAULT, AsyncMock
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from telegram import LinkPreviewOptions
+from telegram.error import TimedOut
 
 from lavian.agent.runner import AgentRunner
 from lavian.agent.tools.registry import ToolRegistry
@@ -416,6 +417,18 @@ async def test_ac20_cited_documents_are_logged_by_id(chat, log_capture):
     assert "dropped_fields" not in log_capture.text
     for content in (MARK, ALLOWANCE.label.title, "phép"):
         assert content not in log_capture.text
+
+
+@pytest.mark.parametrize("delivered", [0, 1])
+async def test_ac20_cited_documents_are_logged_if_sending_fails(chat, log_capture, delivered):
+    """Telegram may have delivered the part whose confirmation is missing."""
+    chat.bot.messages.side_effect = [*[DEFAULT] * delivered, TimedOut]
+    answer = "Anh/chị được 14 ngày phép [S1]. " * 200
+    await chat.ask(QUESTION, LEAVE, answer=answer)
+    assert chat.bot.messages.call_count == delivered + 1
+    (cited,) = records(log_capture, "documents.cited")
+    assert (cited["employee_id"], cited["document_id"]) == (7, LEAVE_ID)
+    assert records(log_capture, "chat.reply") == []
 
 
 async def test_ac20_answer_without_sources_cites_nothing(chat, log_capture):

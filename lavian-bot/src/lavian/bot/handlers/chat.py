@@ -175,6 +175,10 @@ class ChatHandler:
             None if turn.principal.welcomed else welcome_text(turn.principal.full_name, turn.lang)
         )
         turn.answering = True
+        # Before the answer is sent: if that fails, nobody knows how much of it has arrived, and the
+        # log must not miss an employee who has read a document (REQ-002 AC-20).
+        for document_id in reply.cited_ids:
+            log.info("documents.cited", employee_id=employee_id, document_id=document_id)
         await self._send(
             context,
             turn,
@@ -393,8 +397,6 @@ class ChatHandler:
             forget_detected_by=turn.forget_detected_by,
             searches=reply.searches,
         )
-        for document_id in reply.cited_ids:
-            log.info("documents.cited", employee_id=turn.employee_id, document_id=document_id)
 
 
 def _with_sources(reply: AgentReply) -> str:
