@@ -407,7 +407,8 @@ def test_ac18_logs_hold_no_content(worker, monkeypatch, log_capture):
     # A library that logs content.
     for name in ("celery.app.trace", "celery.task", "kombu", "sqlalchemy.engine"):
         logging.getLogger(name).error("%s", MARK, extra={"data": MARK})
-    for content in (MARK, "3201", "sk-test-NOTREAL"):
+    # Longer than the microseconds of a timestamp, which may contain any shorter number.
+    for content in (MARK, "32012345", "sk-test-NOTREAL"):
         assert content not in log_capture.text
     names = {record["event"] for record in log_capture.records}
     assert {"memory.extract", "memory.extract.invalid", "memory.extract.timeout"} <= names
