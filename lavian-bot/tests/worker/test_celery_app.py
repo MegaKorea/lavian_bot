@@ -14,7 +14,7 @@ from pydantic import SecretStr
 
 from lavian.core.logging import AllowlistFormatter
 from lavian.worker import celery_app, tasks
-from lavian.worker.celery_app import app, check_redis_url, run
+from lavian.worker.celery_app import _celery_config, app, check_redis_url, run
 from tests.conftest import FAKE_ENV
 
 
@@ -39,7 +39,7 @@ def test_configuration(settings):
 
 
 def test_purge_is_scheduled_at_three_in_the_configured_time_zone(settings):
-    [entry] = app.conf.beat_schedule.values()
+    [entry] = _celery_config()["beat_schedule"].values()
     assert entry["task"] == "lavian.purge_blocked_memories"
     schedule = entry["schedule"]
     schedule.app = app
@@ -47,6 +47,49 @@ def test_purge_is_scheduled_at_three_in_the_configured_time_zone(settings):
     schedule.nowfun = lambda: datetime(2026, 1, 1, 2, 0, tzinfo=zone)
     last_run = datetime(2025, 12, 31, 3, 0, tzinfo=zone)
     assert schedule.remaining_estimate(last_run) == timedelta(hours=1)
+
+
+def test_ac3_sweep_is_scheduled_only_with_documents(settings):
+    settings.embedding_model = "openai/embedding"
+    schedule = _celery_config()["beat_schedule"]
+    assert schedule.keys() == {"purge-blocked-memories", "sweep-documents"}
+    assert schedule["sweep-documents"] == {
+        "task": tasks.sweep_documents.name,
+        "schedule": timedelta(minutes=5),
+    }
+
+
+@pytest.mark.parametrize(
+    ("selected", "consumed"),
+    [
+        (None, {"celery", "documents"}),
+        ("celery", {"celery"}),
+        ("documents", {"documents"}),
+    ],
+)
+def test_worker_takes_tasks_from_both_queues_unless_told_otherwise(settings, selected, consumed):
+    queues = app.amqp.Queues(_celery_config()["task_queues"])
+    if selected:
+        queues.select(selected)
+    assert queues.consume_from.keys() == consumed
+
+
+def test_limits_of_a_document_follow_the_setting(tmp_path):
+    code = """
+from lavian.worker import tasks
+for task in (tasks.ingest_document, tasks.extract_memory, tasks.sweep_documents):
+    print(task.soft_time_limit, task.time_limit)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env=os.environ | FAKE_ENV | {"DOCUMENT_PROCESS_TIMEOUT_SECONDS": "1000"},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=tmp_path,
+    )
+    assert result.stdout.split("\n")[:3] == ["1060 1120", "60 75", "None None"]
 
 
 def test_import_needs_no_settings_and_starts_nothing(tmp_path):
@@ -66,7 +109,10 @@ for _ in range(2):  # invalid settings are an error every time, never Celery's d
         pass
     else:
         raise AssertionError("configured without settings")
-assert not [name for name in sys.modules if name.startswith("lavian.bot")]
+# Of the bot only what a report needs, neither its handlers nor its services.
+assert {name for name in sys.modules if name.startswith("lavian.bot.")} == {
+    "lavian.bot.document_keyboards", "lavian.bot.document_texts", "lavian.bot.sender"
+}
 """
     subprocess.run([sys.executable, "-c", code], check=True, timeout=120, cwd=tmp_path)
 
@@ -278,3 +324,23 @@ def test_run_refuses_a_timeout_beyond_the_soft_limit(cli, settings, capsys):
     assert run([]) == 2
     assert "MEMORY_EXTRACT_TIMEOUT_SECONDS" in capsys.readouterr().err
     assert cli.calls == []
+
+
+@pytest.mark.parametrize(
+    ("model", "parse", "code"),
+    [
+        ("openai/embedding", 599, 0),
+        ("openai/embedding", 600, 2),
+        ("openai/embedding", 700, 2),
+        # Without documents nothing reads files, and the worker starts as it always did.
+        (None, 700, 0),
+    ],
+)
+def test_run_refuses_a_parse_timeout_beyond_that_of_the_whole_process(
+    cli, settings, capsys, model, parse, code
+):
+    settings.embedding_model = model
+    settings.document_parse_timeout_seconds = parse
+    assert run([]) == code
+    assert ("DOCUMENT_PARSE_TIMEOUT_SECONDS" in capsys.readouterr().err) == bool(code)
+    assert bool(cli.calls) == (code == 0)

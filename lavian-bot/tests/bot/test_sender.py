@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from telegram import LinkPreviewOptions
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 from telegram.constants import ChatAction
 from telegram.error import TelegramError
 
@@ -49,6 +49,14 @@ async def test_send_text_skips_blank_chunks():
     bot = AsyncMock()
     await sender.send_text(bot, 42, "\n" + "A" * 4096)
     bot.send_message.assert_awaited_once_with(chat_id=42, text="A" * 4096, parse_mode=None)
+
+
+async def test_send_text_puts_the_keyboard_under_the_last_message():
+    bot = AsyncMock()
+    keyboard = InlineKeyboardMarkup.from_button(InlineKeyboardButton("x", callback_data="x"))
+    await sender.send_text(bot, 42, "A" * 4096 + "B" * 4096 + "\n", keyboard=keyboard)
+    calls = bot.send_message.await_args_list
+    assert [call.kwargs.get("reply_markup") for call in calls] == [None, keyboard]
 
 
 async def test_send_text_without_link_preview():

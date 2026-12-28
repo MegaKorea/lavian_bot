@@ -8,8 +8,9 @@ per task would fail from the second task on.
 import asyncio
 import re
 import sys
-from contextlib import suppress
-from dataclasses import dataclass
+from contextlib import AsyncExitStack, suppress
+from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -20,11 +21,15 @@ from celery.schedules import crontab  # type: ignore[import-untyped]
 from kombu.connection import Connection
 from pydantic import SecretStr
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from telegram import Bot
 
 from lavian.core.config import LogSettings, Settings, get_settings
 from lavian.core.logging import configure_logging
 from lavian.db.engine import create_engine, create_session_factory, parse_database_url
+from lavian.knowledge.ingestion import DocumentIngestor, processing_limits
+from lavian.knowledge.queue import IngestionQueue
+from lavian.llm.embeddings import EmbeddingGateway, LiteLLMEmbeddingGateway
 from lavian.llm.gateway import LLMGateway
 
 # Imported here, thus before prefork forks: a child has only seconds to start, and LiteLLM is
@@ -33,8 +38,19 @@ from lavian.llm.litellm_gateway import LiteLLMGateway
 from lavian.memory.long_term.extraction import MemoryExtractor
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.snapshots import ExtractionSnapshotStore, MemoryWriteLock
+from lavian.worker.queue import (
+    DOCUMENTS_QUEUE,
+    INGEST_TASK,
+    CeleryIngestionQueue,
+    CeleryPublisher,
+)
+from lavian.worker.telegram_files import DocumentReporter, TelegramFiles, close_bot, create_bot
 
 PURGE_TASK: Final = "lavian.purge_blocked_memories"
+SWEEP_TASK: Final = "lavian.sweep_documents"
+SWEEP_INTERVAL: Final = timedelta(minutes=5)
+# Celery's own name for it, which tasks without a queue go to.
+DEFAULT_QUEUE: Final = "celery"
 
 # A safety net only: MEMORY_EXTRACT_TIMEOUT_SECONDS, applied on the loop, must be shorter.
 EXTRACT_SOFT_LIMIT_SECONDS: Final = 60
@@ -97,6 +113,12 @@ def broker_key_options(settings: Settings) -> dict[str, str]:
 
 def _celery_config() -> dict[str, Any]:
     settings = get_settings()
+    limits = processing_limits(settings)
+    beat_schedule: dict[str, Any] = {
+        "purge-blocked-memories": {"task": PURGE_TASK, "schedule": crontab(hour=3, minute=0)},
+    }
+    if settings.documents_enabled:
+        beat_schedule["sweep-documents"] = {"task": SWEEP_TASK, "schedule": SWEEP_INTERVAL}
     return {
         "broker_url": check_redis_url("CELERY_BROKER_URL", settings.celery_broker_url),
         "broker_transport_options": broker_key_options(settings),
@@ -105,12 +127,17 @@ def _celery_config() -> dict[str, Any]:
         "worker_prefetch_multiplier": 1,
         "task_ignore_result": True,
         "worker_hijack_root_logger": False,
-        "beat_schedule": {
-            "purge-blocked-memories": {
-                "task": PURGE_TASK,
-                "schedule": crontab(hour=3, minute=0),
+        # A worker takes tasks from all of them, unless `-Q` names some. The queue of documents is
+        # there even when they are turned off, so that tasks from before do not stay in it.
+        "task_default_queue": DEFAULT_QUEUE,
+        "task_queues": {DEFAULT_QUEUE: {}, DOCUMENTS_QUEUE: {}},
+        "task_annotations": {
+            INGEST_TASK: {
+                "soft_time_limit": limits.soft_limit_seconds,
+                "time_limit": limits.hard_limit_seconds,
             },
         },
+        "beat_schedule": beat_schedule,
     }
 
 
@@ -118,6 +145,23 @@ app: Final = Celery("lavian", include=["lavian.worker.tasks"])
 # Evaluated on first use, so that importing this module needs no settings. With `add_defaults`,
 # Celery would forget the function if the settings are invalid, and go on with its own defaults.
 app.config_from_object(PromiseProxy(_celery_config))
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentServices:
+    """What the tasks about company documents need."""
+
+    # Its `repr` contains the token.
+    bot: Bot = field(repr=False)
+    queue: IngestionQueue
+    ingestor: DocumentIngestor
+    reporter: DocumentReporter
+
+    async def close(self) -> None:
+        try:
+            self.queue.close()
+        finally:
+            await close_bot(self.bot)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +174,8 @@ class WorkerServices:
     engine: AsyncEngine
     memory: MemoryService
     extractor: MemoryExtractor
+    # None while documents are turned off.
+    documents: DocumentServices | None
 
     def close(self) -> None:
         try:
@@ -139,10 +185,11 @@ class WorkerServices:
             self.loop.close()
 
     async def _release(self) -> None:
-        try:
-            await self.redis.aclose()
-        finally:
-            await self.engine.dispose()
+        async with AsyncExitStack() as last_first:
+            last_first.push_async_callback(self.engine.dispose)
+            last_first.push_async_callback(self.redis.aclose)
+            if self.documents:
+                last_first.push_async_callback(self.documents.close)
         await self.loop.shutdown_asyncgens()
 
 
@@ -152,6 +199,7 @@ def build_services(
     redis: Redis | None = None,
     engine: AsyncEngine | None = None,
     llm: LLMGateway | None = None,
+    embeddings: EmbeddingGateway | None = None,
 ) -> WorkerServices:
     """Create the services on a new event loop. Nothing connects before the first task."""
     if redis is None:
@@ -162,13 +210,17 @@ def build_services(
         )
     if engine is None:
         engine = create_engine(settings)
-    memory = MemoryService(create_session_factory(engine), settings)
+    sessions = create_session_factory(engine)
+    memory = MemoryService(sessions, settings)
     extractor = MemoryExtractor(
         llm or LiteLLMGateway(settings),
         memory,
         ExtractionSnapshotStore(redis, settings),
         MemoryWriteLock(redis, settings),
     )
+    documents = None
+    if settings.documents_enabled:
+        documents = _build_document_services(settings, sessions, embeddings)
     return WorkerServices(
         loop=asyncio.new_event_loop(),
         settings=settings,
@@ -176,7 +228,28 @@ def build_services(
         engine=engine,
         memory=memory,
         extractor=extractor,
+        documents=documents,
     )
+
+
+def _build_document_services(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    embeddings: EmbeddingGateway | None,
+) -> DocumentServices:
+    # Imported here because it imports this module.
+    from lavian.worker.publisher import create_publisher
+
+    bot = create_bot(settings)
+    queue = CeleryIngestionQueue(CeleryPublisher(create_publisher(settings)))
+    ingestor = DocumentIngestor(
+        sessions,
+        TelegramFiles(bot),
+        embeddings or LiteLLMEmbeddingGateway(settings),
+        queue,
+        settings,
+    )
+    return DocumentServices(bot, queue, ingestor, DocumentReporter(bot, sessions))
 
 
 def drain_loop(loop: asyncio.AbstractEventLoop) -> None:
@@ -232,6 +305,12 @@ def run(argv: list[str]) -> int:
     if settings.memory_extract_timeout_seconds >= EXTRACT_SOFT_LIMIT_SECONDS:
         return _usage_error(
             f"MEMORY_EXTRACT_TIMEOUT_SECONDS must be less than {EXTRACT_SOFT_LIMIT_SECONDS}"
+        )
+    if settings.documents_enabled and (
+        settings.document_parse_timeout_seconds >= settings.document_process_timeout_seconds
+    ):
+        return _usage_error(
+            "DOCUMENT_PARSE_TIMEOUT_SECONDS must be less than DOCUMENT_PROCESS_TIMEOUT_SECONDS"
         )
     # Celery only logs an error in `start_services`: the worker would go on and lose every task.
     try:

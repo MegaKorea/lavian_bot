@@ -15,18 +15,21 @@ from celery.exceptions import (  # type: ignore[import-untyped]
 )
 from kombu.exceptions import OperationalError
 
+from lavian.knowledge.ingestion import processing_limits
 from lavian.llm.gateway import LLMUnavailable
 from lavian.memory.long_term.snapshots import MemoryLockTimeout
 from lavian.worker.celery_app import (
     EXTRACT_HARD_LIMIT_SECONDS,
     EXTRACT_SOFT_LIMIT_SECONDS,
     PURGE_TASK,
+    SWEEP_TASK,
+    DocumentServices,
     app,
     drain_loop,
     worker_services,
 )
 from lavian.worker.errors import is_connection_error
-from lavian.worker.queue import EXTRACT_TASK
+from lavian.worker.queue import EXTRACT_TASK, INGEST_TASK
 
 log = structlog.get_logger()
 
@@ -38,6 +41,11 @@ RETRY_DELAY_SECONDS: Final = 30
 RETRY_SEND_SECONDS: Final = 12
 RETRY_SEND_INTERVAL_SECONDS: Final = 1
 PURGE_TIMEOUT_SECONDS: Final = 300
+# How long before Celery's soft limit, which not every pool enforces, the loop ends the work on a
+# document. By then the ingestor has given up by itself and the report has been sent.
+INGEST_MARGIN_SECONDS: Final = 10
+# Less than the time until the next sweep.
+SWEEP_TIMEOUT_SECONDS: Final = 240
 
 
 def run_on_process_loop[T](coro: Coroutine[Any, Any, T], timeout: float) -> T:
@@ -157,3 +165,37 @@ def purge_blocked_memories() -> None:
     retention = timedelta(days=services.settings.memory_retention_blocked_days)
     deleted = run_on_process_loop(services.memory.purge_blocked(retention), PURGE_TIMEOUT_SECONDS)
     log.info("memory.purge", task_name=PURGE_TASK, deleted=deleted)
+
+
+# Its limits are in `task_annotations`, because they follow a setting. It is not retried: the
+# administrator does that, or `sweep_documents` if no worker has got as far as taking the document.
+@app.task(name=INGEST_TASK)  # type: ignore[untyped-decorator]
+def ingest_document(document_id: int) -> None:
+    """Process one document and report the result to the person responsible for it."""
+    services = worker_services()
+    if services.documents is None:
+        # The document stays as it is, for `sweep_documents` once documents are turned on again.
+        log.info("documents.turned_off", task_name=INGEST_TASK, document_id=document_id)
+        return
+    limit = processing_limits(services.settings).soft_limit_seconds - INGEST_MARGIN_SECONDS
+    run_on_process_loop(_ingest(services.documents, document_id), limit)
+
+
+async def _ingest(documents: DocumentServices, document_id: int) -> None:
+    if outcome := await documents.ingestor.ingest(document_id):
+        await documents.reporter.send(outcome)
+
+
+@app.task(name=SWEEP_TASK)  # type: ignore[untyped-decorator]
+def sweep_documents() -> None:
+    """Take care of documents that were forgotten, and report those that failed."""
+    services = worker_services()
+    if services.documents is None:
+        log.info("documents.turned_off", task_name=SWEEP_TASK)
+        return
+    run_on_process_loop(_sweep(services.documents), SWEEP_TIMEOUT_SECONDS)
+
+
+async def _sweep(documents: DocumentServices) -> None:
+    for outcome in await documents.ingestor.sweep():
+        await documents.reporter.send(outcome)

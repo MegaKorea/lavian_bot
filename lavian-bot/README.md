@@ -142,6 +142,25 @@ uv run celery -A lavian.worker.celery_app beat -s "$env:TEMP\lavian-beat"
 Trên Linux khi phát triển, có thể chạy cả hai trong một lệnh: `uv run lavian worker -B -s /tmp/lavian-beat`.
 Chỉ chạy một beat cho mỗi môi trường.
 
+### Khi bật tài liệu công ty
+
+Đặt `EMBEDDING_MODEL` thì worker còn xử lý file mà quản trị viên gửi: tải file từ Telegram vào bộ nhớ, đọc, lưu các đoạn
+rồi báo kết quả cho người gửi. Worker khi đó cần `TELEGRAM_BOT_TOKEN` và phải kết nối được tới `api.telegram.org`; nó chỉ
+tải file và gửi tin, nên chạy được cùng lúc với bot. `DOCUMENT_PARSE_TIMEOUT_SECONDS` phải nhỏ hơn
+`DOCUMENT_PROCESS_TIMEOUT_SECONDS`. Để trống `EMBEDDING_MODEL` thì worker chỉ lo bộ nhớ dài hạn như trên.
+
+Một file có thể mất nhiều phút, nên việc này có hàng đợi riêng tên `documents`. Khi phát triển, `lavian worker` nhận cả hai
+hàng đợi. Khi chạy thật, dùng hai tiến trình để trích xuất bộ nhớ không phải chờ file:
+
+```powershell
+uv run lavian worker -Q celery -n memory@%h
+uv run lavian worker -Q documents -n documents@%h --concurrency 1
+```
+
+**Bắt buộc chạy beat** như trên, với cùng `EMBEDDING_MODEL`. Mỗi 5 phút beat gọi một lần dọn dẹp: gửi lại file chưa được
+worker nào nhận, báo lỗi file mà worker chết giữa chừng, xoá tài liệu lỗi quá 24 giờ. Không có beat, file bị mất khỏi hàng
+đợi sẽ mãi ở trạng thái "đang xử lý".
+
 ## Chạy kiểm thử nghiệm thu
 
 Chạy cả bot với tin nhắn Telegram giả và model giả, theo từng AC của REQ-001. Không gọi Telegram, không gọi model trả phí

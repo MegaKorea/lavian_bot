@@ -419,6 +419,154 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "{title} (uploaded {date:%d %b %Y}, copy {number})",
         Lang.ID: "{title} (diunggah {date:%d/%m/%Y}, salinan {number})",
     },
+    "documents.btn_retry": {
+        Lang.VI: "Thử lại",
+        Lang.EN: "Try again",
+        Lang.ID: "Coba lagi",
+    },
+    "documents.scope_company": {
+        Lang.VI: "Toàn công ty",
+        Lang.EN: "Whole company",
+        Lang.ID: "Seluruh perusahaan",
+    },
+    "documents.role_employee": {
+        Lang.VI: "Nhân viên",
+        Lang.EN: "Employees",
+        Lang.ID: "Karyawan",
+    },
+    "documents.role_manager": {
+        Lang.VI: "Quản lý",
+        Lang.EN: "Managers",
+        Lang.ID: "Manajer",
+    },
+    "documents.role_director": {
+        Lang.VI: "Giám đốc",
+        Lang.EN: "Directors",
+        Lang.ID: "Direktur",
+    },
+    "documents.page": {
+        Lang.VI: "{count} trang",
+        Lang.EN: "{count} page",
+        Lang.ID: "{count} halaman",
+    },
+    "documents.pages": {
+        Lang.VI: "{count} trang",
+        Lang.EN: "{count} pages",
+        Lang.ID: "{count} halaman",
+    },
+    "documents.sheet": {
+        Lang.VI: "{count} sheet",
+        Lang.EN: "{count} sheet",
+        Lang.ID: "{count} sheet",
+    },
+    "documents.sheets": {
+        Lang.VI: "{count} sheet",
+        Lang.EN: "{count} sheets",
+        Lang.ID: "{count} sheet",
+    },
+    "documents.section": {
+        Lang.VI: "{count} mục",
+        Lang.EN: "{count} section",
+        Lang.ID: "{count} bagian",
+    },
+    "documents.sections": {
+        Lang.VI: "{count} mục",
+        Lang.EN: "{count} sections",
+        Lang.ID: "{count} bagian",
+    },
+    "documents.ready": {
+        Lang.VI: "Đã dùng được: {details}.",
+        Lang.EN: "Ready to use: {details}.",
+        Lang.ID: "Siap digunakan: {details}.",
+    },
+    "documents.image_pages": {
+        Lang.VI: "Các trang chỉ có ảnh nên mình không đọc được: {pages}.",
+        Lang.EN: "Pages that contain only images, which I could not read: {pages}.",
+        Lang.ID: "Halaman yang hanya berisi gambar sehingga tidak dapat saya baca: {pages}.",
+    },
+    "documents.failed": {
+        Lang.VI: "Không nạp được: {title}\n{reason}",
+        Lang.EN: "Could not add: {title}\n{reason}",
+        Lang.ID: "Gagal menambahkan: {title}\n{reason}",
+    },
+    # One for every `RejectReason`. Most of them cover more than one case.
+    "documents.reason.wrong_format": {
+        Lang.VI: "Định dạng không được hỗ trợ, hoặc nội dung file không khớp với đuôi tên file. "
+        "Mình đọc được file PDF, DOCX, XLSX, TXT và MD.",
+        Lang.EN: "The format is not supported, or the content does not match the file extension. "
+        "I can read PDF, DOCX, XLSX, TXT and MD files.",
+        Lang.ID: "Formatnya tidak didukung, atau isi file tidak sesuai dengan ekstensinya. "
+        "Saya dapat membaca file PDF, DOCX, XLSX, TXT, dan MD.",
+    },
+    "documents.reason.too_large": {
+        Lang.VI: "File lớn hơn 20 MB, hoặc quá lớn sau khi giải nén. Anh/chị vui lòng giảm dung "
+        "lượng hoặc tách thành nhiều file rồi gửi lại.",
+        Lang.EN: "The file is larger than 20 MB, or too large once it is unpacked. Please make it "
+        "smaller or split it into several files, then send it again.",
+        Lang.ID: "File lebih besar dari 20 MB, atau terlalu besar setelah diekstrak. Silakan "
+        "perkecil atau bagi menjadi beberapa file, lalu kirim ulang.",
+    },
+    "documents.reason.encrypted": {
+        Lang.VI: "File có mật khẩu hoặc bị khoá sao chép. Anh/chị vui lòng gỡ khoá rồi gửi lại.",
+        Lang.EN: "The file has a password or is protected against copying. Please remove the "
+        "protection and send it again.",
+        Lang.ID: "File dilindungi kata sandi atau tidak boleh disalin. Silakan hapus "
+        "perlindungannya, lalu kirim ulang.",
+    },
+    "documents.reason.corrupt": {
+        Lang.VI: "File bị hỏng hoặc quá phức tạp nên mình không đọc được. Anh/chị thử mở file, lưu "
+        "thành một bản mới hoặc tách nhỏ, rồi gửi lại.",
+        Lang.EN: "The file is damaged or too complex for me to read. Please open it, save a new "
+        "copy or split it into smaller files, then send it again.",
+        Lang.ID: "File rusak atau terlalu rumit sehingga tidak dapat saya baca. Silakan buka file, "
+        "simpan salinan baru atau bagi menjadi beberapa file, lalu kirim ulang.",
+    },
+    "documents.reason.no_text": {
+        Lang.VI: "Không có chữ nào để đọc: file trống, hoặc chỉ có ảnh như bản scan. Anh/chị vui "
+        "lòng gửi bản có chữ.",
+        Lang.EN: "There is no text to read: the file is empty, or it contains only images, such "
+        "as a scan. Please send a version with text.",
+        Lang.ID: "Tidak ada teks yang dapat dibaca: file kosong, atau hanya berisi gambar seperti "
+        "hasil pindaian. Silakan kirim versi yang berisi teks.",
+    },
+    "documents.reason.encoding": {
+        Lang.VI: "Mình không đọc được bảng mã của file. Anh/chị vui lòng lưu lại file với bảng mã "
+        "UTF-8 rồi gửi lại.",
+        Lang.EN: "I cannot read the character encoding of the file. Please save it as UTF-8 and "
+        "send it again.",
+        Lang.ID: "Saya tidak dapat membaca pengodean karakter file ini. Silakan simpan sebagai "
+        "UTF-8, lalu kirim ulang.",
+    },
+    "documents.reason.too_long": {
+        Lang.VI: "File quá dài. Mỗi file tối đa 1.000 trang và 3 triệu ký tự; bảng tính tối đa "
+        "1 triệu ô. Anh/chị vui lòng tách thành nhiều file rồi gửi lại.",
+        Lang.EN: "The file is too long. The limits are 1,000 pages, 3 million characters and, for "
+        "a spreadsheet, 1 million cells. Please split it into several files and send them.",
+        Lang.ID: "File terlalu panjang. Batasnya 1.000 halaman, 3 juta karakter, dan untuk "
+        "spreadsheet 1 juta sel. Silakan bagi menjadi beberapa file, lalu kirim ulang.",
+    },
+    # For a file without pages, the number is an estimate from its length.
+    "documents.reason.capacity": {
+        Lang.VI: "File này được tính là {pages} trang, nhưng kho tài liệu chỉ còn chỗ cho {free} "
+        "trang. Anh/chị vui lòng xoá bớt tài liệu ở /docs rồi gửi lại file.",
+        Lang.EN: "This file counts as {pages} pages, but the remaining space for documents is "
+        "{free} pages. Please delete some documents in /docs, then send the file again.",
+        Lang.ID: "File ini dihitung sebagai {pages} halaman, tetapi sisa ruang untuk dokumen hanya "
+        "{free} halaman. Silakan hapus beberapa dokumen di /docs, lalu kirim ulang file ini.",
+    },
+    "documents.reason.admin_revoked": {
+        Lang.VI: "Anh/chị không còn là quản trị viên nên tài liệu này đã bị bỏ.",
+        Lang.EN: "You are no longer an administrator, so this document was discarded.",
+        Lang.ID: "Anda bukan admin lagi, jadi dokumen ini tidak diproses.",
+    },
+    "documents.reason.system": {
+        Lang.VI: "Hệ thống gặp lỗi khi xử lý file. Anh/chị bấm Thử lại trong vòng 24 giờ; nếu vẫn "
+        "lỗi, vui lòng gửi lại file.",
+        Lang.EN: "Something went wrong on our side. Please press Try again within 24 hours. If it "
+        "still fails, send the file again.",
+        Lang.ID: "Terjadi kesalahan pada sistem. Silakan tekan Coba lagi dalam 24 jam. Jika masih "
+        "gagal, kirim ulang file ini.",
+    },
     "sources.one": {
         Lang.VI: "Nguồn: {source}.",
         Lang.EN: "Source: {source}.",
