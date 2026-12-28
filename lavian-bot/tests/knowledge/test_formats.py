@@ -91,6 +91,7 @@ PLACES = {
         ("word/document.xml", "<w:p>", '<w:p w:rsidR="&x;">'),
         ("word/styles.xml", "<w:latentStyles ", '<w:latentStyles w:x="&x;" '),
         ("_rels/.rels", "<Relationship ", '<Relationship x="&x;" '),
+        ("word/_rels/document.xml.rels", "<Relationship ", '<Relationship x="&x;" '),
         ("[Content_Types].xml", "<Default ", '<Default x="&x;" '),
     ],
     "xlsx": [

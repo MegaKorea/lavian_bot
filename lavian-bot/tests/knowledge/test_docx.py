@@ -1,5 +1,7 @@
 """Reading DOCX files: headings, tables, and text that python-docx itself would leave out."""
 
+from itertools import pairwise
+
 import docx
 import pytest
 from docx.document import Document
@@ -89,6 +91,25 @@ def test_ac7_docx_heading_that_only_its_name_shows() -> None:
     assert [text for _, text in read_docx(data).sections] == ["", "Style h", "Style c\nStyle t"]
 
 
+def test_styles_that_are_based_on_many_others() -> None:
+    """Word allows ten levels."""
+    chain = [f"s{number}" for number in range(25)]
+    styles = "".join(
+        f'<w:style w:styleId="{name}"><w:basedOn w:val="{base}"/></w:style>'
+        for name, base in pairwise([*chain, "h"])
+    )
+    heading = '<w:style w:styleId="h"><w:name w:val="heading 1"/></w:style>'
+    body = "".join(
+        paragraph(name, f'<w:pPr><w:pStyle w:val="{name}"/></w:pPr>') for name in reversed(chain)
+    )
+    data = with_parts(
+        docx_with_body(body),
+        {"word/styles.xml": f"<w:styles {W}>{styles}{heading}</w:styles>".encode()},
+    )
+    # 20 styles, of which the last is the heading.
+    assert read_docx(data).unit_count == 19
+
+
 def test_ac7_docx_numbered_articles() -> None:
     document = document_with(
         "CÔNG TY ABC", "Điều 5. Nghỉ phép", "Mười hai ngày", "ĐIỀU 6: THƯỞNG", "Một tháng"
@@ -109,7 +130,11 @@ def test_ac7_docx_numbered_articles() -> None:
         "Mục 3.1. Lương",
         "Phần II - Phụ cấp",
         "Điều 5a. Bổ sung",
-        "Article 2 Leave",
+        "Article 2: Leave",
+        "Điều 7 - Nghỉ phép",
+        "Điều 7\u2013Nghỉ phép",
+        "Chương I - Các quy định",
+        "ĐIỀU 9 KHEN THƯỞNG",
         "Section 4: Pay",
         "Pasal 7",
         "BAB III CUTI",
@@ -127,6 +152,17 @@ def test_ac7_docx_words_that_start_an_article(line: str) -> None:
         "Điều khoản chung",
         "Điều 5 của Luật này không áp dụng",
         "Điều 5, Điều 6 không áp dụng",
+        "Điều 5; Điều 6 không áp dụng",
+        "Điều 5/Điều 6 không áp dụng",
+        "Điều 5 - 7 áp dụng",
+        "Điều 5 \u2013 7 áp dụng",
+        "Chương I - III áp dụng",
+        "Điều 5 (khoản 2) quy định khác",
+        "Điều 113 Bộ luật Lao động quy định mười hai ngày",
+        "Điều 113 Bộ luật Lao động quy định " + "mười hai ngày " * 10,
+        "Mục 3 Phụ lục 1 áp dụng cho thử việc.",
+        "Phần 20% còn lại trả cuối tháng",
+        "Article 2 Leave",
         "Theo Điều 5. Nghỉ phép",
         "Babylon 5",
     ],
@@ -169,6 +205,14 @@ def test_ac7_docx_short_bold_lines() -> None:
         "Theo style chữ",
         "Theo style đoạn",
     ]
+
+
+@pytest.mark.parametrize("value", ["0", "false", "off"])
+def test_ways_to_say_that_a_text_is_not_bold(value: str) -> None:
+    run = '<w:r><w:rPr><w:b w:val="{}"/></w:rPr><w:t>a</w:t></w:r>'
+    for shown, unit_count in ((value, None), ("on", 1)):
+        data = docx_with_body(f"<w:p>{run.format(shown)}</w:p>")
+        assert read_docx(data).unit_count == unit_count
 
 
 def test_ac7_docx_without_sections_is_placed_by_its_beginning() -> None:
@@ -215,22 +259,78 @@ def test_docx_merged_cells_are_not_repeated() -> None:
     table.cell(0, 0).merge(table.cell(0, 1)).text = "ngang"
     table.cell(1, 0).merge(table.cell(2, 0)).text = "dọc"
     [(_, text)] = read_docx(docx_file(document)).sections
-    assert text.strip() == "ngang | 2\ndọc | 4 | 5\n | 7 | 8"
+    assert text.strip() == "ngang |  | 2\ndọc | 4 | 5\n | 7 | 8"
+
+
+def test_docx_merged_and_missing_cells_keep_their_places() -> None:
+    def row(*cells: str, before: str = "") -> str:
+        return f"<w:tr><w:trPr>{before}</w:trPr>{''.join(cells)}</w:tr>"
+
+    def cell(text: str, span: str = "1") -> str:
+        merge = f'<w:tcPr><w:gridSpan w:val="{span}"/></w:tcPr>'
+        return f"<w:tc>{merge}{paragraph(text)}</w:tc>"
+
+    rows = [
+        row(*map(cell, ("STT", "Tên", "Lương"))),
+        row(cell("Tổng", "2"), cell("500")),
+        row(cell("An"), cell("7"), before='<w:gridBefore w:val="1"/>'),
+        row(cell("a", "9" * 20), cell("b", "x"), cell("c")),
+    ]
+    assert text_of(f"<w:tbl>{''.join(rows)}</w:tbl>").splitlines() == [
+        "STT | Tên | Lương",
+        "Tổng |  | 500",
+        " | An | 7",
+        "a" + " | " * 63 + "b | c",
+    ]
 
 
 def test_docx_cell_that_belongs_to_the_one_above_is_not_read_again() -> None:
     cell = "<w:tc><w:tcPr><w:vMerge{}/></w:tcPr>" + paragraph("dọc") + "</w:tc>"
     rows = [cell.format(value) for value in (' w:val="restart"', "", ' w:val="continue"')]
-    table = "".join(f"<w:tr>{row}<w:tc>{paragraph('x')}</w:tc></w:tr>" for row in rows)
-    assert text_of(f"<w:tbl>{table}</w:tbl>") == "dọc | x\n | x\n | x"
+    others = f"<w:tc>{paragraph('x')}</w:tc>" * 2
+    table = "".join(f"<w:tr>{row}{others}</w:tr>" for row in rows)
+    assert text_of(f"<w:tbl>{table}</w:tbl>") == "dọc | x | x\n | x | x\n | x | x"
 
 
 def test_docx_table_in_a_cell() -> None:
-    inner = (
-        f"<w:tbl><w:tr><w:tc>{paragraph('b')}</w:tc><w:tc>{paragraph('c')}</w:tc></w:tr></w:tbl>"
-    )
-    table = f"<w:tbl><w:tr><w:tc>{paragraph('a')}{inner}{paragraph('d')}</w:tc></w:tr></w:tbl>"
-    assert text_of(table) == "a b | c d"
+    row = f"<w:tr><w:tc>{paragraph('b')}</w:tc><w:tc>{paragraph('c')}</w:tc></w:tr>"
+    cell = f"<w:tc>{paragraph('a')}<w:tbl>{row}</w:tbl>{paragraph('d')}</w:tc>"
+    beside = f"<w:tc>{paragraph('e')}</w:tc>"
+    assert text_of(f"<w:tbl><w:tr>{cell}{beside}</w:tr></w:tbl>") == "a b | c d | e"
+    assert text_of(f"<w:tbl><w:tr>{cell}</w:tr></w:tbl>") == "a\nb | c\nd"
+
+
+def table_with(*rows: list[str]) -> str:
+    cells = ["".join(f"<w:tc>{cell}</w:tc>" for cell in row) for row in rows]
+    return f"<w:tbl>{''.join(f'<w:tr>{row}</w:tr>' for row in cells)}</w:tbl>"
+
+
+def test_docx_deeply_nested_tables_do_not_hang() -> None:
+    content = paragraph("a")
+    for _ in range(60):
+        content = table_with([content])
+    assert text_of(content) == "a"
+
+
+def test_ac7_docx_article_in_a_frame_starts_a_section() -> None:
+    frame = table_with([paragraph("Điều 5. Nghỉ phép") + paragraph("Mười hai ngày")])
+    body = paragraph("Điều 4. Lương") + paragraph("Ngày 5") + frame + paragraph("Báo trước")
+    assert read_docx(docx_with_body(body)).sections[1:] == [
+        (("section", "Điều 4. Lương"), "Điều 4. Lương\nNgày 5"),
+        (("section", "Điều 5. Nghỉ phép"), "Điều 5. Nghỉ phép\nMười hai ngày\nBáo trước"),
+    ]
+
+
+def test_ac7_docx_heading_in_a_cell_starts_a_section() -> None:
+    style = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+    first, second = paragraph("Lương", style), paragraph("Nghỉ phép", style)
+    # The empty cell beside it only decorates; a row of two texts is a part of a table.
+    frame = table_with(["<w:p/>", second], [paragraph("Loại", style), paragraph("Mức", style)])
+    content = read_docx(docx_with_body(first + paragraph("a") + frame + paragraph("b")))
+    assert content.sections[1:] == [
+        (("section", "Lương"), "Lương\na"),
+        (("section", "Nghỉ phép"), "Nghỉ phép\nLoại | Mức\nb"),
+    ]
 
 
 # --- Text ---
@@ -261,18 +361,77 @@ def test_docx_breaks_tabs_and_fields() -> None:
     assert text_of(f"<w:p>{tab_stops}<!-- x -->{runs}{field}{link}</w:p>") == "a\tb\nc-d"
 
 
-def test_docx_text_box_is_read_once() -> None:
-    box = f"<w:txbxContent>{paragraph('hộp')}</w:txbxContent>"
+def paragraph_with_box(text: str, content: str, properties: str = "") -> str:
+    """Return a paragraph with a text box, and the copy of it that Word adds."""
+    box = f"<w:txbxContent>{content}</w:txbxContent>"
     compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006"
     both = (
         f'<mc:AlternateContent xmlns:mc="{compatibility}">'
         f"<mc:Choice>{box}</mc:Choice><mc:Fallback>{box}</mc:Fallback></mc:AlternateContent>"
     )
-    xml = f"<w:p><w:r><w:t>a</w:t></w:r><w:r>{both}</w:r><w:r><w:t>b</w:t></w:r></w:p>"
-    assert text_of(xml) == "a\nhộp\nb"
+    return f"<w:p>{properties}<w:r><w:t>{text}</w:t></w:r><w:r>{both}</w:r></w:p>"
 
 
-# --- Files that are damaged or made to harm ---
+def test_docx_text_box_is_read_once_after_its_paragraph() -> None:
+    table = table_with([paragraph("Loại"), "<w:p/>", paragraph("Mức")])
+    xml = paragraph_with_box("a", paragraph("hộp") + table) + paragraph("b")
+    assert text_of(xml) == "a\nhộp\nLoại |  | Mức\nb"
+
+
+def test_ac7_docx_text_box_neither_changes_nor_starts_a_section() -> None:
+    style = '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+    marked = paragraph_with_box("Nghỉ phép", paragraph("Lưu ý", style), style) + paragraph("b")
+    assert read_docx(docx_with_body(marked)).sections[1:] == [
+        (("section", "Nghỉ phép"), "Nghỉ phép\nLưu ý\nb")
+    ]
+    bold = "<w:r><w:rPr><w:b/></w:rPr><w:t>Nghỉ phép</w:t></w:r>"
+    apparent = paragraph_with_box("", paragraph("nhạt")).replace("<w:p>", f"<w:p>{bold}", 1)
+    assert read_docx(docx_with_body(apparent)).sections[1:] == [
+        (("section", "Nghỉ phép"), "Nghỉ phép\nnhạt")
+    ]
+
+
+# --- Files that are damaged, or only seem to be ---
+
+
+def with_links(name: str, *links: str) -> bytes:
+    """Return a document whose archive or main part has only these links to others."""
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    xml = "".join(
+        f'<Relationship Id="r{number}" Type="{office}/{kind}" Target="{target}"/>'
+        for number, (kind, target) in enumerate(link.split("=") for link in links)
+    )
+    namespace = "http://schemas.openxmlformats.org/package/2006/relationships"
+    return with_parts(
+        docx_with_body(paragraph("a", '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')),
+        {name: f'<Relationships xmlns="{namespace}">{xml}</Relationships>'.encode()},
+    )
+
+
+def test_ac1_docx_with_a_link_to_a_missing_picture_is_read() -> None:
+    data = with_links("word/_rels/document.xml.rels", "image=NULL", "image=media/a.png")
+    assert read_docx(data).sections == [(("quote", "a"), "a")]
+
+
+@pytest.mark.parametrize("target", ["styles.xml", "/word/styles.xml", "../word/styles.xml"])
+def test_docx_styles_are_found_by_their_link(target: str) -> None:
+    data = with_links("word/_rels/document.xml.rels", "styles=NULL", f"styles={target}")
+    assert read_docx(data).unit_count == 1
+
+
+def test_docx_without_styles_is_read() -> None:
+    good = docx_with_body(paragraph("a"))
+    data = with_parts(good, {}, without="word/_rels/document.xml.rels")
+    assert read_docx(data).sections == [(("quote", "a"), "a")]
+
+
+@pytest.mark.parametrize(
+    "links", [(), ("officeDocument=NULL",), ("officeDocument=word/styles.xml",)]
+)
+def test_ac3_docx_whose_text_is_missing_is_corrupt(links: tuple[str, ...]) -> None:
+    with pytest.raises(Unreadable) as caught:
+        read_docx(with_links("_rels/.rels", *links))
+    assert caught.value.reason == "corrupt"
 
 
 def test_ac3_damaged_docx_is_corrupt() -> None:

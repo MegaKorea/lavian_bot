@@ -7,7 +7,7 @@ from datetime import datetime, time
 from functools import lru_cache
 from typing import Any, Final
 
-import openpyxl
+from openpyxl.reader.excel import ExcelReader
 
 from lavian.knowledge.parsing.child import MAX_CHARS
 from lavian.knowledge.parsing.types import DAMAGED_ARCHIVE, Content, Section, Unreadable
@@ -15,6 +15,11 @@ from lavian.knowledge.parsing.types import DAMAGED_ARCHIVE, Content, Section, Un
 MAX_CELLS: Final = 1_000_000
 # No sheet of Excel has more.
 MAX_ROWS: Final = 1_048_576
+
+_SEPARATOR: Final = " | "
+# Empty cells in a row that keep their place; more than a table with a column for each day has. A
+# single value far to the right would otherwise add thousands of separators to a line.
+MAX_EMPTY_CELLS: Final = 40
 
 # What a number format shows as it is, such as the "%" in `0"%"`.
 _LITERAL: Final = re.compile(r'"[^"]*"|\\.')
@@ -26,14 +31,15 @@ type _Cell = Any
 def read_xlsx(data: bytes) -> Content:
     """Make a section of each sheet that Excel shows."""
     try:
-        workbook = openpyxl.load_workbook(
-            io.BytesIO(data), read_only=True, data_only=True, keep_links=False
-        )
-        sheets = [sheet for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
+        # What `load_workbook` uses. It also knows the sheets whose data is missing, which the
+        # workbook leaves out.
+        reader = ExcelReader(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+        reader.read()
+        if any(link.target not in reader.valid_files for _, link in reader.parser.find_sheets()):
+            raise Unreadable("corrupt")
+        sheets = [sheet for sheet in reader.wb.worksheets if sheet.sheet_state == "visible"]
         budget = _Budget()
-        sections = [
-            Section(("sheet", sheet.title), "\n".join(_lines(sheet, budget))) for sheet in sheets
-        ]
+        sections = [Section(("sheet", sheet.title), _text(sheet, budget)) for sheet in sheets]
     except DAMAGED_ARCHIVE:
         raise Unreadable("corrupt") from None
     return Content(sections, unit_count=len(sheets))
@@ -54,23 +60,48 @@ class _Budget:
             raise Unreadable("too_long")
 
 
-def _lines(sheet: Any, budget: _Budget) -> Iterator[str]:
-    """Write each row on a line, with the names of the columns once these are known."""
+def _text(sheet: Any, budget: _Budget) -> str:
+    """Write each row on a line, with the names of the columns if the sheet has them."""
     names: dict[int, str] = {}
     may_find_names = True
+    # Each with its first column that has a value.
+    lines: list[tuple[int, str]] = []
     for cells in _rows(sheet):
         texts = {cell.column: text for cell in cells if (text := _shown(cell))}
-        line = " | ".join(
-            f"{names[column]}: {text}" if column in names else text
-            for column, text in texts.items()
-        )
-        budget.spend(len(cells), len(line))
-        if line:
-            yield line
-        if may_find_names and len(texts) > 1:
+        if names:
+            line = _SEPARATOR.join(
+                f"{names[column]}: {text}" if column in names else text
+                for column, text in texts.items()
+            )
+        elif may_find_names and len(texts) > 1:
             may_find_names = False
             if all(cell.data_type == "s" for cell in cells):
                 names = texts
+            line = _SEPARATOR.join(texts.values()) if names else _in_columns(texts)
+        else:
+            line = _in_columns(texts)
+        budget.spend(len(cells), len(line))
+        if texts:
+            lines.append((min(texts), line))
+
+    if not names:
+        left = min((first for first, _ in lines), default=0)
+        lines = [(first, _skip(first - left) + line) for first, line in lines]
+    return "\n".join(line for _, line in lines)
+
+
+def _in_columns(texts: dict[int, str]) -> str:
+    """Join the values so that an empty cell between two of them keeps its place."""
+    line = ""
+    last = min(texts, default=0)
+    for column, text in texts.items():
+        line += _skip(column - last) + text
+        last = column
+    return line
+
+
+def _skip(columns: int) -> str:
+    return _SEPARATOR * min(columns, MAX_EMPTY_CELLS + 1)
 
 
 def _rows(sheet: Any) -> Iterator[list[_Cell]]:
