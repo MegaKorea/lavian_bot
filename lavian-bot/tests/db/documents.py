@@ -62,9 +62,9 @@ class Records:
             )
 
     async def documents(self) -> dict[int, dict[str, object]]:
-        """Return every column of every document."""
+        """Return every column of every document, in the order in which they were added."""
         async with self._sessions() as session:
-            rows = await session.execute(select(DocumentRow.__table__))
+            rows = await session.execute(select(DocumentRow.__table__).order_by(DocumentRow.id))
             return {row.id: dict(row._mapping) for row in rows}
 
     async def documents_with_passages(self) -> set[int]:
