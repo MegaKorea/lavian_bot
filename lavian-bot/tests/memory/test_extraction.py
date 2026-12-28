@@ -962,7 +962,8 @@ async def test_ac18_logs_hold_counts_but_no_content(env, frozen_clock, log_captu
     await env.put(turn=3, user_text="người dùng nói")
     env.reply("câu trả lời hỏng")
     assert await env.extract(turn=3) == "invalid"
-    for content in ("Câu", "Sentence", "3201", "người dùng", "trợ lý", "bí mật", "hỏng"):
+    # The number is longer than the microseconds of a timestamp, which may contain a shorter one.
+    for content in ("Câu", "Sentence", "32012345", "người dùng", "trợ lý", "bí mật", "hỏng"):
         assert content not in log_capture.text
 
 
