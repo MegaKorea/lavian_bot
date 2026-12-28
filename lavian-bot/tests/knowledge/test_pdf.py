@@ -104,6 +104,50 @@ def test_ac3_pdf_whose_last_change_is_cut_is_corrupt() -> None:
     assert reason_for(data) == "corrupt"
 
 
+def test_ac3_pdf_with_a_small_change_that_is_cut_is_corrupt() -> None:
+    assert reason_for(pdf_file(LONG_TEXT) + b"20 0 obj\n<< /Length 500 >>\nstream\nx") == "corrupt"
+
+
+PAGE_2 = b"11 0 obj\n<< /Type /Page "
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # What is left is shorter than the count.
+        (PAGE_2, b"11 0 obj\nnull %".ljust(len(PAGE_2))),
+        (PAGE_2, PAGE_2.replace(b"/Page ", b"/Font ")),
+        (PAGE_2, PAGE_2.replace(b"/Type /Page ", b"/Type /Pages")),
+        (b"/Count 3 /Kids [9 0 R 11 0 R", b"/Count 3 /Kids [9 0 R       "),
+        # The count is wrong too.
+        (b"/Count 3 /Kids [9 0 R 11 0 R", b"/Count 2 /Kids [9 0 R 99 0 R"),
+        (b"/Count 3 /Kids [9 0 R 11 0 R", b"/Coun_ 3 /Kids [9 0 R 99 0 R"),
+        (b"/Count 3 /Kids [9 0 R 11 0 R", b"/Count 2 /Kids [9 0 R  3 0 R"),
+    ],
+)
+def test_ac7_pdf_that_lost_a_page_is_corrupt(old: bytes, new: bytes) -> None:
+    """The text of page 3 would be found on page 2."""
+    data = pdf_file("một", "hai", "ba")
+    assert data.count(old) == 1
+    damaged = data.replace(old, new)
+    assert len(PdfReader(io.BytesIO(damaged)).pages) == 2
+    assert reason_for(damaged) == "corrupt"
+
+
+def test_ac7_pdf_pages_in_groups_and_with_a_low_count_are_read() -> None:
+    data = pdf_file("một", "hai", "ba")
+    group = b"/Count 1 /Kids [<< /Type /Pages /Kids [9 0 R 11 0 R] >> 13 0 R]"
+    data = data.replace(b"/Count 3 /Kids [9 0 R 11 0 R 13 0 R]", group)
+    assert [text.strip() for _, text in read_pdf(data).sections] == ["một", "hai", "ba"]
+
+
+def test_ac3_pdf_whose_font_is_lost_has_no_text() -> None:
+    data = pdf_file(LONG_TEXT).replace(b"/ToUnicode 5 0 R", b"")
+    text = PdfReader(io.BytesIO(data)).pages[0].extract_text()
+    assert text.strip()
+    assert reason_for(data) == "no_text"
+
+
 def test_ac3_pdf_without_pages_is_corrupt() -> None:
     assert reason_for(b"%PDF-1.7\n%%EOF") == "corrupt"
 

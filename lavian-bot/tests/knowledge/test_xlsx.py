@@ -196,6 +196,11 @@ def test_ac3_xlsx_stops_before_long_names_fill_the_memory(monkeypatch: pytest.Mo
 # --- Files that are damaged ---
 
 
+def test_ac3_xlsx_without_the_data_of_a_sheet_is_corrupt() -> None:
+    data = xlsx_file(A=[[1]], B=[[2]], C=[[3]])
+    assert reason_for(with_parts(data, {}, without="xl/worksheets/sheet2.xml")) == "corrupt"
+
+
 def test_ac3_damaged_xlsx_is_corrupt() -> None:
     good = xlsx_file(S=[["x" * 100]])
     start = good.index(SHEET.encode()) + len(SHEET)

@@ -40,6 +40,7 @@ _ROW: Final = qn("w:tr")
 _CELL: Final = qn("w:tc")
 _RUN: Final = qn("w:r")
 _TEXT: Final = qn("w:t")
+_TEXT_BOX: Final = qn("w:txbxContent")
 _SPACES: Final = {
     qn("w:tab"): "\t",
     qn("w:br"): "\n",
@@ -47,6 +48,8 @@ _SPACES: Final = {
     qn("w:noBreakHyphen"): "-",
 }
 _SKIPPED: Final = {
+    # Read on its own, after the paragraph to which it is attached.
+    _TEXT_BOX,
     # Its tab stops have the same tag as a tab.
     qn("w:pPr"),
     # The old place of a text that was moved. It is also at the new one.
@@ -61,6 +64,10 @@ _BASED_ON: Final = qn("w:basedOn")
 _OUTLINE_LEVEL: Final = _path("w:pPr", "w:outlineLvl")
 _BODY_LEVEL: Final = "9"
 _BOLD: Final = _path("w:rPr", "w:b")
+_GRID_BEFORE: Final = _path("w:trPr", "w:gridBefore")
+_GRID_SPAN: Final = _path("w:tcPr", "w:gridSpan")
+# The most that Word allows.
+_MAX_COLUMNS: Final = 63
 _VERTICAL_MERGE: Final = _path("w:tcPr", "w:vMerge")
 
 _PARAGRAPH_STYLE: Final = _path("w:pPr", "w:pStyle")
@@ -70,10 +77,12 @@ _RUN_STYLE: Final = _path("w:rPr", "w:rStyle")
 _MAX_STYLE_DEPTH: Final = 20
 
 _MAX_TITLE_CHARS: Final = 120
-_NUMBERED: Final = re.compile(
-    r"(?:điều|chương|mục|phần|article|section|pasal|bab)\s+(?:\d+(?:\.\d+)*[a-zđ]?|[ivxlc]+)\b",
-    re.IGNORECASE,
+_NUMBER: Final = r"(?:\d+(?:\.\d+)*[a-zđ]?|[ivxlc]+)\b"
+_ARTICLE: Final = re.compile(
+    rf"(?:điều|chương|mục|phần|article|section|pasal|bab)\s+{_NUMBER}", re.IGNORECASE
 )
+# What follows the number in a title. In "Điều 5 - 7" the dash stands for a range.
+_AFTER_NUMBER: Final = re.compile(rf"\s*(?:$|[.:]|[-\u2013\u2014](?!\s*{_NUMBER}))", re.IGNORECASE)
 
 
 def read_docx(data: bytes) -> Content:
@@ -91,14 +100,7 @@ def read_docx(data: bytes) -> Content:
     if body is None:
         raise Unreadable("corrupt")
 
-    # Lines with their paragraph; the rows of a table have none.
-    lines: list[tuple[_Element | None, str]] = []
-    for block in _nearest(body, _PARAGRAPH, _TABLE):
-        if block.tag == _TABLE:
-            lines += [(None, row) for row in _rows(block)]
-        else:
-            lines.append((block, _text(block)))
-
+    lines = list(_lines(body))
     for find_title in (_marked_title, _apparent_title):
         content = sections_by_heading(
             ("" if paragraph is None else find_title(paragraph, text, styles), text)
@@ -148,6 +150,46 @@ def _nearest(parent: _Element, *tags: str) -> Iterator[_Element]:
             yield from _nearest(child, *tags)
 
 
+def _lines(parent: _Element) -> Iterator[tuple[_Element | None, str]]:
+    """Yield each line with the paragraph whose title it may be; None if it cannot be one."""
+    for block in _nearest(parent, _PARAGRAPH, _TABLE):
+        if block.tag == _TABLE:
+            for row in _nearest(block, _ROW):
+                yield from _row_lines(row)
+            continue
+        yield block, _text(block)
+        # It stands beside the text, so the text after it does not belong to a title in it.
+        for box in _nearest(block, _TEXT_BOX):
+            yield from ((None, text) for _, text in _lines(box))
+
+
+def _row_lines(row: _Element) -> Iterator[tuple[_Element | None, str]]:
+    """Write a row on one line. An empty cell stays, to keep the others in their columns."""
+    texts = [""] * _columns(row, _GRID_BEFORE)
+    filled = []
+    for cell in _nearest(row, _CELL):
+        # Read once: tables in tables would otherwise double the work at each level.
+        lines = [] if _continues_cell_above(cell) else list(_lines(cell))
+        text = " ".join(" ".join(text for _, text in lines).split())
+        texts += [text, *[""] * (_columns(cell, _GRID_SPAN) - 1)]
+        if text:
+            filled.append(lines)
+    if len(filled) == 1:  # a frame around ordinary text, which may have titles
+        yield from filled[0]
+    elif filled:
+        yield None, " | ".join(texts)
+
+
+def _columns(element: _Element, path: str) -> int:
+    count = _value(element, path) or ""
+    return min(int(count), _MAX_COLUMNS) if count.isdecimal() else 0
+
+
+def _continues_cell_above(cell: _Element) -> bool:
+    merge = cell.find(_VERTICAL_MERGE)
+    return merge is not None and merge.get(_VALUE) != "restart"
+
+
 def _text(paragraph: _Element) -> str:
     return unicodedata.normalize("NFC", "".join(_pieces(paragraph)))
 
@@ -158,28 +200,8 @@ def _pieces(parent: _Element) -> Iterator[str]:
             yield child.text or ""
         elif child.tag in _SPACES:
             yield _SPACES[child.tag]
-        elif child.tag == _PARAGRAPH:  # in a text box
-            yield from ("\n", *_pieces(child), "\n")
         elif child.tag not in _SKIPPED:
             yield from _pieces(child)
-
-
-def _rows(table: _Element) -> Iterator[str]:
-    """Write each row on a line. An empty cell stays, to keep the others in their columns."""
-    for row in _nearest(table, _ROW):
-        cells = [_cell_text(cell) for cell in _nearest(row, _CELL)]
-        if any(cells):
-            yield " | ".join(cells)
-
-
-def _cell_text(cell: _Element) -> str:
-    merge = cell.find(_VERTICAL_MERGE)
-    if merge is not None and merge.get(_VALUE) != "restart":
-        return ""  # belongs to the cell above
-    lines: list[str] = []
-    for block in _nearest(cell, _PARAGRAPH, _TABLE):
-        lines += _rows(block) if block.tag == _TABLE else [_text(block)]
-    return " ".join(" ".join(lines).split())
 
 
 # --- Headings ---
@@ -222,17 +244,18 @@ def _apparent_title(paragraph: _Element, text: str, styles: _Styles) -> str:
     """Return the line if it is numbered like an article, or if it is short and all bold."""
     line = " ".join(text.split())
     is_short = len(line) <= _MAX_TITLE_CHARS
-    if number := _NUMBERED.match(line):
-        rest = line[number.end() :].lstrip()
-        # "Điều 5 của Luật này" and "Điều 5, Điều 6" only refer to an article.
-        if not rest[:1].islower() and not rest.startswith((",", ";")):
+    if article := _ARTICLE.match(line):
+        # Without a separator, it may be a sentence, such as "Điều 113 Bộ luật Lao động quy định".
+        if _AFTER_NUMBER.match(line, article.end()):
             # Without this title, the text would seem to belong to the article before.
-            return line if is_short else number[0]
+            return line if is_short else article[0]
+        if is_short and line.isupper():
+            return line
     return line if is_short and _is_bold(paragraph, styles) else ""
 
 
 def _is_bold(paragraph: _Element, styles: _Styles) -> bool:
-    runs = [run for run in paragraph.iter(_RUN) if _text(run).strip()]
+    runs = [run for run in _nearest(paragraph, _RUN) if _text(run).strip()]
     inherited = _styles_of(paragraph, _PARAGRAPH_STYLE, styles)
     return all(_says_bold([run, *_styles_of(run, _RUN_STYLE, styles), *inherited]) for run in runs)
 

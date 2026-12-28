@@ -7,7 +7,7 @@ from datetime import datetime, time
 from functools import lru_cache
 from typing import Any, Final
 
-import openpyxl
+from openpyxl.reader.excel import ExcelReader
 
 from lavian.knowledge.parsing.child import MAX_CHARS
 from lavian.knowledge.parsing.types import DAMAGED_ARCHIVE, Content, Section, Unreadable
@@ -31,10 +31,13 @@ type _Cell = Any
 def read_xlsx(data: bytes) -> Content:
     """Make a section of each sheet that Excel shows."""
     try:
-        workbook = openpyxl.load_workbook(
-            io.BytesIO(data), read_only=True, data_only=True, keep_links=False
-        )
-        sheets = [sheet for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
+        # What `load_workbook` uses. It also knows the sheets whose data is missing, which the
+        # workbook leaves out.
+        reader = ExcelReader(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+        reader.read()
+        if any(link.target not in reader.valid_files for _, link in reader.parser.find_sheets()):
+            raise Unreadable("corrupt")
+        sheets = [sheet for sheet in reader.wb.worksheets if sheet.sheet_state == "visible"]
         budget = _Budget()
         sections = [Section(("sheet", sheet.title), _text(sheet, budget)) for sheet in sheets]
     except DAMAGED_ARCHIVE:
