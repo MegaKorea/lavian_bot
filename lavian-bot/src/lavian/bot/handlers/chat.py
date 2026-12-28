@@ -175,7 +175,14 @@ class ChatHandler:
             None if turn.principal.welcomed else welcome_text(turn.principal.full_name, turn.lang)
         )
         turn.answering = True
-        await self._send(context, turn, reply.text, greeting=greeting)
+        await self._send(
+            context,
+            turn,
+            _with_sources(reply),
+            greeting=greeting,
+            # Telegram must not open a link that was planted in a document (REQ-002 AC-18).
+            link_preview=not (services.settings.documents_enabled or reply.document_ids),
+        )
         self._log_reply(turn, reply, injection_suspected=injection_suspected)
 
         # The employee has the answer: from here on failures are only logged, each on its own.
@@ -189,11 +196,18 @@ class ChatHandler:
                     employee_id, reply.requested_language, message_id=message_id
                 ),
             )
-        # Without the greeting and the notice, which the model would imitate in later turns.
+        # Without the greeting, the sources and the notice, which the model would imitate in later
+        # turns.
         await self._after_reply(
             turn,
             "session",
-            services.sessions.append(employee_id, "assistant", reply.text, message_id=message_id),
+            services.sessions.append(
+                employee_id,
+                "assistant",
+                reply.text,
+                message_id=message_id,
+                document_ids=reply.document_ids,
+            ),
         )
         # The snapshot is stored under the lock: a "don't remember this" right after this message
         # must find it.
@@ -206,7 +220,8 @@ class ChatHandler:
                     opened.session_id,
                     opened.turn,
                     text,
-                    reply.text,
+                    # Nothing of a document may become a memory (REQ-002 AC-19).
+                    "" if reply.document_ids else reply.text,
                     begun=turn.deletion_mark,
                 ),
             )
@@ -225,8 +240,11 @@ class ChatHandler:
             turn.note_forget_request("model")
             return await self._forget_recent(turn, opened)
 
-        session = turn.session_left or opened
         async with asyncio.timeout(services.settings.llm_timeout_seconds):
+            session = await self._drop_unreadable_turns(turn, turn.session_left or opened)
+            if turn.session_left is not None:
+                # What `forget_recent` returns if the model asks for it once more.
+                turn.session_left = session
             return await services.agent_runner.run(
                 turn.principal,
                 ChatContext("private", turn.message.chat_id),
@@ -236,6 +254,29 @@ class ChatHandler:
                 forget_recent,
                 injection_suspected=injection_suspected,
             )
+
+    async def _drop_unreadable_turns(self, turn: _Turn, session: Session) -> Session:
+        """Remove the turns based on a document that the employee may no longer read.
+
+        Return the session that is left. An error ends the turn: the model must never be given a
+        conversation that was not checked (REQ-002 AC-16, AC-17).
+        """
+        used = {document_id for message in session.messages for document_id in message.document_ids}
+        if not used:
+            return session
+        readable = await self._services.document_access.readable(turn.employee_id, used)
+        unreadable_turns = {
+            message.turn
+            for message in session.messages
+            if not readable.issuperset(message.document_ids)
+        }
+        if not unreadable_turns:
+            return session
+        await self._services.sessions.remove_turns(
+            turn.employee_id, session.session_id, unreadable_turns
+        )
+        # Not loaded again: the session may have ended since this message was added to it.
+        return session.without_turns(unreadable_turns)
 
     async def _refuse(
         self, context: ContextTypes.DEFAULT_TYPE, turn: _Turn, decision: RateDecision
@@ -305,11 +346,14 @@ class ChatHandler:
         text: str,
         *,
         greeting: str | None = None,
+        link_preview: bool = True,
     ) -> None:
         """Send the text with the fixed texts around it, which use the display language."""
         notice = t(turn.forget_notice, turn.lang) if turn.forget_notice else None
         parts = [part for part in (greeting, text, notice) if part]
-        await send_text(context.bot, turn.message.chat_id, "\n\n".join(parts))
+        await send_text(
+            context.bot, turn.message.chat_id, "\n\n".join(parts), link_preview=link_preview
+        )
 
     async def _after_reply[T](self, turn: _Turn, step: str, action: Awaitable[T]) -> T | None:
         """Run a step that must not disturb the delivered answer; None if it failed."""
@@ -347,7 +391,15 @@ class ChatHandler:
             session_lang_set=reply.requested_language is not None,
             injection_suspected=injection_suspected,
             forget_detected_by=turn.forget_detected_by,
+            searches=reply.searches,
         )
+        for document_id in reply.cited_ids:
+            log.info("documents.cited", employee_id=turn.employee_id, document_id=document_id)
+
+
+def _with_sources(reply: AgentReply) -> str:
+    """Return the answer for the employee. `send_text` never cuts through a line of sources."""
+    return "\n\n".join(filter(None, (reply.display_text, "\n".join(reply.sources))))
 
 
 def _ms_since(started: float) -> int:

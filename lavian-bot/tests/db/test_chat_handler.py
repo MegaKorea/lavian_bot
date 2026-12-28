@@ -1,19 +1,32 @@
-"""The chat handler with PostgreSQL behind it (AC-2, AC-10, AC-11, AC-14)."""
+"""The chat handler with PostgreSQL behind it (AC-2, AC-10, AC-11, AC-14; REQ-002 AC-16, AC-17)."""
 
 import asyncio
 
 import pytest
+from sqlalchemy import delete, update
 
 from lavian.core import clock
-from lavian.db.models import Employee, EmployeeStatus
+from lavian.db.models import (
+    Department,
+    Document,
+    DocumentFormat,
+    DocumentScope,
+    DocumentStatus,
+    Employee,
+    EmployeeStatus,
+    Role,
+)
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import Lang
+from lavian.knowledge.access import DocumentAccess
 from lavian.memory.long_term.forget import PreviousTurnForgetter
 from lavian.memory.long_term.service import MemoryService
 from lavian.memory.long_term.types import LocalizedText, MemoryCategory, MemoryOp, SourceRef
 from tests.agent.factories import forgets
+from tests.agent.test_citations import passage
 from tests.bot.fakes import USER
 from tests.bot.test_chat import DB_ERROR, HINT, OTHER, Chat
+from tests.bot.test_chat_documents import ANSWER_TEXT, QUESTION, SUMMARIZE, SUMMARY, DocumentChat
 
 pytestmark = pytest.mark.db
 
@@ -127,3 +140,75 @@ async def test_ac11_prompt_holds_only_the_memories_of_the_sender(chat, memory):
     await remember(memory, 8, "OtherMarker", session_id)
     await chat.say("một")
     assert "MineMarker" in chat.prompt() and "OtherMarker" not in chat.prompt()
+
+
+@pytest.fixture
+async def document_chat(settings, fake_redis, db_session_factory):
+    """A chat with documents where only the rights come from PostgreSQL; the search is a fake."""
+    async with db_session_factory.begin() as session:
+        sales, hr = Department(name="Kinh doanh"), Department(name="Nhân sự")
+        session.add_all([sales, hr])
+        await session.flush()
+        session.add(
+            Employee(
+                id=7,
+                telegram_user_id=USER.id,
+                status=EmployeeStatus.ACTIVE,
+                department_id=sales.id,
+            )
+        )
+    harness = DocumentChat(settings, fake_redis)
+    harness.container.document_access = DocumentAccess(db_session_factory)
+    harness.sales, harness.hr = sales.id, hr.id
+    async with harness.app:
+        yield harness
+    await harness.container.close()
+
+
+def ready_document(department_id):
+    return Document(
+        title="Quy định",
+        file_format=DocumentFormat.PDF,
+        scope=DocumentScope.DEPARTMENTS,
+        department_ids=[department_id],
+        status=DocumentStatus.READY,
+        responsible_id=7,
+    )
+
+
+@pytest.mark.parametrize("change", ["none", "deleted", "replaced", "narrowed", "moved"])
+async def test_ac17_conversation_follows_the_document(document_chat, db_session_factory, change):
+    chat = document_chat
+    async with db_session_factory.begin() as session:
+        document = ready_document(chat.sales)
+        session.add(document)
+        await session.flush()
+        document_id = document.id
+    await chat.say_general("chào", "Chào anh An")
+    await chat.ask(QUESTION, passage(1, document_id))
+    await chat.say_general(SUMMARIZE, SUMMARY)
+
+    async with db_session_factory.begin() as session:
+        this_document = Document.id == document_id
+        if change in ("deleted", "replaced"):
+            await session.execute(delete(Document).where(this_document))
+        if change == "replaced":
+            session.add(ready_document(chat.sales))
+        elif change == "narrowed":
+            values = {
+                "scope": DocumentScope.ROLES,
+                "department_ids": [],
+                "roles": [Role.DIRECTOR],
+            }
+            await session.execute(update(Document).where(this_document).values(**values))
+        elif change == "moved":
+            await session.execute(
+                update(Employee).where(Employee.id == 7).values(department_id=chat.hr)
+            )
+    await chat.say_general("cảm ơn", "Không có gì")
+
+    based_on_document = [QUESTION, ANSWER_TEXT, SUMMARIZE, SUMMARY]
+    kept = based_on_document if change == "none" else []
+    expected = ["chào", "Chào anh An", *kept, "cảm ơn"]
+    assert [message.content for message in chat.llm.calls[-1].messages[1:]] == expected
+    assert await chat.contents() == [*expected, "Không có gì"]
