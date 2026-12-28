@@ -375,6 +375,17 @@ async def test_page_limit_does_not_count_the_replaced_document(
     assert await passages() == {}
 
 
+@pytest.mark.parametrize(("count", "reason"), [(1000, None), (1001, RejectReason.TOO_LONG)])
+async def test_ac3_file_with_too_many_pages_is_refused_before_it_is_embedded(
+    ingestor, records, admin, reader, gateway, passages, count, reason
+):
+    document = await records.add_document(admin, **WAITING)
+    reader.result = pages(count)
+    assert (await ingestor.ingest(document)).failure == reason
+    assert bool(gateway.calls) is (reason is None)
+    assert len((await passages()).get(document, [])) == (count if reason is None else 0)
+
+
 async def test_free_pages_are_never_negative(ingestor, records, admin, settings):
     settings.documents_max_pages = 5
     await records.add_document(admin, page_units=6)

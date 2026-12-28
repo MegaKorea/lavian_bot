@@ -12,12 +12,14 @@ from lavian.knowledge.ingestion import (
     EMBEDDING_BATCH,
     EMBEDDING_BATCH_TIMEOUT_SECONDS,
     EMBEDDING_RETRY_DELAYS,
+    MAX_PAGES,
     IngestOutcome,
     ProcessingLimits,
     count_page_units,
     embed_texts,
     processing_limits,
 )
+from lavian.knowledge.parsing.child import MAX_CHARS
 from lavian.knowledge.parsing.reader import ParsedDocument
 from lavian.knowledge.types import DocumentFormat, DocumentScope, Scope
 from lavian.llm.embeddings import FakeEmbeddingGateway
@@ -97,6 +99,8 @@ async def test_error_that_waiting_cannot_cure_is_not_retried(gateway, waited, ki
         (DocumentFormat.TXT, None, 1, 1),
         (DocumentFormat.TXT, None, 3000, 1),
         (DocumentFormat.TXT, None, 3001, 2),
+        # The longest text that the reader lets through is not too long here either.
+        (DocumentFormat.TXT, None, MAX_CHARS, MAX_PAGES),
         (DocumentFormat.XLSX, 40, 6000, 2),
         (DocumentFormat.DOCX, 40, 6001, 3),
     ],

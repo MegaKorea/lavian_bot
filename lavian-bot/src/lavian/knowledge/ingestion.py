@@ -46,6 +46,8 @@ EMBEDDING_RETRY_DELAYS: Final = (5, 15, 45)
 
 # What counts as a page in a file that has none (Q5).
 CHARS_PER_PAGE: Final = 3000
+# For one file (B3). As an estimate, it equals the 3,000,000 characters that the reader allows.
+MAX_PAGES: Final = 1000
 
 # To record a failure once the time for the document is over.
 FAILURE_TIMEOUT_SECONDS: Final = 30
@@ -209,9 +211,12 @@ class DocumentIngestor:
         self, claimed: DocumentRow, document: ParsedDocument, passages: Sequence[PassageText]
     ) -> IngestOutcome | None:
         """Embed and store the passages, and put the document in the place of the old one."""
+        page_units = count_page_units(document, claimed.file_format)
+        # Before anything is sent to the provider, which costs money.
+        if page_units > MAX_PAGES:
+            raise Rejected(RejectReason.TOO_LONG)
         texts = [text_to_embed(claimed.title, passage) for passage in passages]
         embedding = await embed_texts(self._gateway, texts)
-        page_units = count_page_units(document, claimed.file_format)
 
         async with session_scope(self._sessions) as session:
             row: DocumentRow | None
