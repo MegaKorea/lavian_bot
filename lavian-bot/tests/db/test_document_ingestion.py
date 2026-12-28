@@ -155,6 +155,7 @@ def failed(document_id, responsible, reason, **values) -> IngestOutcome:
         "title": "Quy định",
         "file_format": DocumentFormat.PDF,
         "scope": COMPANY,
+        "can_retry": reason == RejectReason.SYSTEM,
         "replaced_document_id": None,
     }
     return IngestOutcome(
@@ -186,6 +187,7 @@ async def test_ac2_document_is_ready(
         file_format=DocumentFormat.PDF,
         scope=COMPANY,
         failure=None,
+        can_retry=False,
         replaced_document_id=None,
         unit_count=4,
         image_pages=(2,),
@@ -384,6 +386,21 @@ async def test_ac3_file_with_too_many_pages_is_refused_before_it_is_embedded(
     assert (await ingestor.ingest(document)).failure == reason
     assert bool(gateway.calls) is (reason is None)
     assert len((await passages()).get(document, [])) == (count if reason is None else 0)
+
+
+@pytest.mark.parametrize(("extra", "reason"), [(0, None), (1, RejectReason.TOO_LONG)])
+async def test_ac3_file_with_too_many_passages_is_refused_before_it_is_embedded(
+    ingestor, records, admin, reader, gateway, passages, monkeypatch, extra, reason
+):
+    monkeypatch.setattr(ingestion, "MAX_PASSAGES", 5)
+    document = await records.add_document(admin, **WAITING)
+    sections = tuple((Place(PlaceKind.SECTION, "Mục"), "Mục") for _ in range(5 + extra))
+    reader.result = ParsedDocument(sections, unit_count=len(sections), image_pages=())
+    # The page limit is not what refuses it.
+    await records.change_document(document, file_format=DocumentFormat.DOCX)
+    assert (await ingestor.ingest(document)).failure == reason
+    assert bool(gateway.calls) is (reason is None)
+    assert bool(await passages()) is (reason is None)
 
 
 async def test_free_pages_are_never_negative(ingestor, records, admin, settings):
@@ -636,6 +653,16 @@ class TestSweep:
         assert await ingestor.sweep() == []
         [record] = [r for r in log_capture.records if r["event"] == "documents.failed"]
         assert (record["document_id"], record["reason"]) == (document, "system")
+
+    async def test_document_of_a_worker_that_died_a_day_ago_cannot_be_retried(
+        self, ingestor, records, admin, frozen_clock
+    ):
+        claimed_at = frozen_clock.current - timedelta(days=1)
+        document = await records.add_document(admin, claimed_at=claimed_at, **WAITING)
+        frozen_clock.advance(self.MOMENT)
+        assert await ingestor.sweep() == [
+            failed(document, admin, RejectReason.SYSTEM, can_retry=False)
+        ]
 
     async def test_document_of_a_dead_worker_and_a_former_administrator_is_deleted(
         self, ingestor, records, admin, frozen_clock
@@ -932,6 +959,24 @@ class TestTwoTransactionsAtOnce:
         assert [rows[id_]["status"] for id_ in (old, new)] == ["ready", "failed"]
         assert (await passages()).keys() == {old}
 
+    async def test_recording_a_failure_does_not_wait_for_ever(
+        self, ingestor, records, admin, files, db_session_factory, monkeypatch
+    ):
+        monkeypatch.setattr(ingestion, "FAILURE_TIMEOUT_SECONDS", 0.5)
+        document = await records.add_document(admin, **WAITING)
+        files.error = OSError()
+        # Without the limit, the outer one cancels the call, which `raises` does not accept.
+        async with asyncio.timeout(self.TIMEOUT_SECONDS), db_session_factory.begin() as other:
+            files.meanwhile = lambda: other.execute(
+                select(DocumentRow.id).where(DocumentRow.id == document).with_for_update()
+            )
+            with pytest.raises(TimeoutError):
+                await ingestor.ingest(document)
+        # Left to `sweep`.
+        row = (await records.documents())[document]
+        assert (row["status"], row["failure"]) == (DocumentStatus.PROCESSING, None)
+        assert row["claimed_at"] is not None
+
     async def test_last_free_pages_are_given_only_once(
         self, stopping, new_ingestor, ingestor, settings, records, admin, files, db_session_factory
     ):
@@ -1012,7 +1057,9 @@ class TestTwoTransactionsAtOnce:
             await other.execute(
                 select(DocumentRow.id).where(DocumentRow.id.in_(locked)).with_for_update()
             )
-            assert await ingestor.sweep() == [failed(dead, admin, RejectReason.SYSTEM)]
+            assert await ingestor.sweep() == [
+                failed(dead, admin, RejectReason.SYSTEM, can_retry=False)
+            ]
         assert (await records.documents()).keys() == {*locked, dead}
 
     async def test_late_ingestion_waits_for_a_sweep_and_then_changes_nothing(

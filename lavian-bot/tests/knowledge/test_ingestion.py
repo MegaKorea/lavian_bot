@@ -120,6 +120,7 @@ def test_ac20_title_is_not_in_the_repr_of_an_outcome():
         file_format=DocumentFormat.PDF,
         scope=Scope(DocumentScope.COMPANY),
         failure=None,
+        can_retry=False,
         replaced_document_id=None,
     )
     assert "Bảng lương" not in repr(outcome)
