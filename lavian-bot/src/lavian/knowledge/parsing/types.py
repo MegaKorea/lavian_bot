@@ -50,7 +50,7 @@ class Content:
     sections: Sequence[Section]
     # Pages, sheets or sections; None if there is nothing to count.
     unit_count: int | None = None
-    # Pages, counted from 1, whose text is only in a picture.
+    # Pages, counted from 1 and in ascending order, whose text is only in a picture.
     image_pages: Sequence[int] = ()
 
 
