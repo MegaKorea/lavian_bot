@@ -56,6 +56,12 @@ def test_ac1_content_that_matches_is_accepted(file_format: str, sample: str) -> 
     assert reason_for(SAMPLES[sample], file_format) is None
 
 
+def test_ac1_main_part_may_have_a_number() -> None:
+    assert reason_for(zip_file({"word/document2.xml": XML}), "docx") is None
+    assert reason_for(zip_file({"xl/workbook2.xml": XML}), "xlsx") is None
+    assert reason_for(zip_file({"word/document2.xml.rels": XML}), "docx") == "wrong_format"
+
+
 @pytest.mark.parametrize(
     ("file_format", "sample"),
     [

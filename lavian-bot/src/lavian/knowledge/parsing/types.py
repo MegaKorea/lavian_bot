@@ -4,7 +4,9 @@ Strings stand for the values of `PlaceKind` and `RejectReason`: `lavian.knowledg
 the database models, which the child must not do. `reader.py` turns them into the enums.
 """
 
-from collections.abc import Sequence
+import zipfile
+import zlib
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, NamedTuple
 
@@ -14,6 +16,10 @@ Reason = Literal[
 ]
 
 QUOTE_CHARS: Final = 60
+
+# What the libraries raise for a DOCX or XLSX file with damaged data. The parsers of XML that they
+# use derive their errors from `SyntaxError`.
+DAMAGED_ARCHIVE: Final = (zipfile.BadZipFile, zlib.error, SyntaxError)
 
 
 class Unreadable(Exception):  # noqa: N818
@@ -52,3 +58,18 @@ def quote(text: str) -> tuple[Kind, str]:
     """Return the place of a text that is under no heading: its own beginning."""
     # That many words are enough, and the text may have millions.
     return "quote", " ".join(text.split(maxsplit=QUOTE_CHARS))[:QUOTE_CHARS]
+
+
+def sections_by_heading(lines: Iterable[tuple[str, str]]) -> Content:
+    """Start a section at each line that has a title. The document may begin without one."""
+    parts: list[tuple[str, list[str]]] = [("", [])]
+    for title, line in lines:
+        if title.strip():
+            parts.append((title, []))
+        parts[-1][1].append(line)
+
+    sections = []
+    for title, part in parts:
+        text = "\n".join(part)
+        sections.append(Section(("section", title) if title else quote(text), text))
+    return Content(sections, unit_count=len(parts) - 1 or None)

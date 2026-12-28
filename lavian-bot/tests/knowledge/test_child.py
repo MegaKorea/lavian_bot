@@ -33,7 +33,7 @@ def answer_to(monkeypatch: pytest.MonkeyPatch) -> Answer:
 def test_names_match_those_of_the_parent() -> None:
     assert set(get_args(types.Kind)) == set(PlaceKind)
     assert set(get_args(types.Reason)) < set(RejectReason)
-    assert set(child.READERS) <= set(DocumentFormat)
+    assert set(child.READERS) == set(DocumentFormat)
     assert DocumentPassage.__table__.c.place.type.length == child.MAX_PLACE_CHARS
 
 

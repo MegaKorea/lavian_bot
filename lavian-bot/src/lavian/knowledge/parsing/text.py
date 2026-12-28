@@ -2,9 +2,10 @@
 
 import codecs
 import re
+from collections.abc import Iterator
 from typing import Final
 
-from lavian.knowledge.parsing.types import Content, Section, Unreadable, quote
+from lavian.knowledge.parsing.types import Content, Section, Unreadable, sections_by_heading
 
 # After four spaces it would be code.
 _HEADING: Final = re.compile(r" {0,3}#{1,6}[ \t]+(.+)")
@@ -16,22 +17,20 @@ def read_txt(data: bytes) -> Content:
 
 
 def read_md(data: bytes) -> Content:
-    """Start a section at each `#` heading. The document may begin without one."""
-    parts: list[tuple[str, list[str]]] = [("", [])]
+    """Start a section at each `#` heading."""
+    return sections_by_heading(_lines_with_titles(_decode(data)))
+
+
+def _lines_with_titles(text: str) -> Iterator[tuple[str, str]]:
     fence = ""
-    for line in _decode(data).splitlines():
+    for line in text.splitlines():
+        title = ""
         if marks := _CODE_FENCE.match(line):
             fence = _next_fence(fence, *marks.groups())
         # In a block of code, "#" starts a comment.
-        elif not fence and (title := _title(line)):
-            parts.append((title, []))
-        parts[-1][1].append(line)
-
-    sections = []
-    for title, lines in parts:
-        text = "\n".join(lines)
-        sections.append(Section(("section", title) if title else quote(text), text))
-    return Content(sections, unit_count=len(parts) - 1 or None)
+        elif not fence:
+            title = _title(line)
+        yield title, line
 
 
 def _title(line: str) -> str:
