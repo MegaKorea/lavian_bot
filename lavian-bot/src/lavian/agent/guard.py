@@ -5,6 +5,7 @@ from typing import Final, Literal
 
 import structlog
 
+from lavian.agent.citations import remove_marks
 from lavian.agent.context import LanguageContext
 from lavian.agent.prompts import (
     CANARY,
@@ -83,12 +84,12 @@ def _windows(view: str) -> frozenset[str]:
     return frozenset(view[start : start + MIN_OVERLAP_CHARS] for start in range(count))
 
 
-# Of both prompts, whichever is in use.
+# Of both prompts, whichever is in use. The marks have left an answer before it gets here, and with
+# them those that the second prompt explains.
+_PROMPTS: Final = (STATIC_PROMPT, DOCUMENTS_PROMPT, remove_marks(DOCUMENTS_PROMPT))
 _PROMPT_WINDOWS: Final = tuple(
-    _windows(static) | _windows(documents)
-    for static, documents in zip(
-        _overlap_views(STATIC_PROMPT), _overlap_views(DOCUMENTS_PROMPT), strict=True
-    )
+    frozenset().union(*map(_windows, views))
+    for views in zip(*map(_overlap_views, _PROMPTS), strict=True)
 )
 
 

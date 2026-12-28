@@ -684,6 +684,15 @@ async def test_ac18_guarded_reply_has_no_sources(runner, llm, documents):
     assert (reply.sources, reply.cited_ids, reply.document_ids) == ((), (), (10, 20))
 
 
+async def test_ac18_copied_rule_about_marks_is_caught(runner, llm):
+    """The marks in it are gone before the guard compares it with the prompt."""
+    start = DOCUMENTS_PROMPT.index("and contains no fact")
+    excerpt = DOCUMENTS_PROMPT[start : DOCUMENTS_PROMPT.index("[GENERAL].", start)]
+    assert "[ASK]" in excerpt
+    script(llm, f"{excerpt} [GENERAL]")
+    assert (await ask(runner, QUESTION)).guarded
+
+
 async def test_fixed_not_found_text_passes_the_guard(runner, llm):
     for lang in Lang:
         script(llm, searches(), f"[NOT-FOUND:{lang}]")
