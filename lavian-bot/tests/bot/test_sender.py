@@ -2,6 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram import LinkPreviewOptions
 from telegram.constants import ChatAction
 from telegram.error import TelegramError
 
@@ -48,6 +49,14 @@ async def test_send_text_skips_blank_chunks():
     bot = AsyncMock()
     await sender.send_text(bot, 42, "\n" + "A" * 4096)
     bot.send_message.assert_awaited_once_with(chat_id=42, text="A" * 4096, parse_mode=None)
+
+
+async def test_send_text_without_link_preview():
+    bot = AsyncMock()
+    await sender.send_text(bot, 42, "https://example.com\n" + "A" * 4096, link_preview=False)
+    calls = bot.send_message.await_args_list
+    disabled = LinkPreviewOptions(is_disabled=True)
+    assert [call.kwargs["link_preview_options"] for call in calls] == [disabled] * 2
 
 
 async def test_typing_loop_repeats_and_cleans_up_on_error(monkeypatch):
