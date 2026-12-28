@@ -489,6 +489,11 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "Could not add: {title}\n{reason}",
         Lang.ID: "Gagal menambahkan: {title}\n{reason}",
     },
+    "documents.old_version_kept": {
+        Lang.VI: "Bản cũ vẫn đang được dùng.",
+        Lang.EN: "The old version is still in use.",
+        Lang.ID: "Versi lama masih digunakan.",
+    },
     # One for every `RejectReason`. Most of them cover more than one case.
     "documents.reason.wrong_format": {
         Lang.VI: "Định dạng không được hỗ trợ, hoặc nội dung file không khớp với đuôi tên file. "
@@ -538,12 +543,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "UTF-8, lalu kirim ulang.",
     },
     "documents.reason.too_long": {
-        Lang.VI: "File quá dài. Mỗi file tối đa 1.000 trang và 3 triệu ký tự; bảng tính tối đa "
-        "1 triệu ô. Anh/chị vui lòng tách thành nhiều file rồi gửi lại.",
-        Lang.EN: "The file is too long. The limits are 1,000 pages, 3 million characters and, for "
-        "a spreadsheet, 1 million cells. Please split it into several files and send them.",
-        Lang.ID: "File terlalu panjang. Batasnya 1.000 halaman, 3 juta karakter, dan untuk "
-        "spreadsheet 1 juta sel. Silakan bagi menjadi beberapa file, lalu kirim ulang.",
+        Lang.VI: "File quá dài hoặc có quá nhiều mục nhỏ. Mỗi file tối đa 1.000 trang và 3 triệu "
+        "ký tự; bảng tính tối đa 1 triệu ô. Anh/chị vui lòng tách thành nhiều file rồi gửi lại.",
+        Lang.EN: "The file is too long or has too many small sections. The limits are 1,000 pages, "
+        "3 million characters and, for a spreadsheet, 1 million cells. Please split it into "
+        "several files and send them.",
+        Lang.ID: "File terlalu panjang atau memiliki terlalu banyak bagian kecil. Batasnya 1.000 "
+        "halaman, 3 juta karakter, dan untuk spreadsheet 1 juta sel. Silakan bagi menjadi "
+        "beberapa file, lalu kirim ulang.",
     },
     # For a file without pages, the number is an estimate from its length.
     "documents.reason.capacity": {
@@ -560,6 +567,12 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.ID: "Anda bukan admin lagi, jadi dokumen ini tidak diproses.",
     },
     "documents.reason.system": {
+        Lang.VI: "Hệ thống gặp lỗi khi xử lý file. Anh/chị vui lòng gửi lại file.",
+        Lang.EN: "Something went wrong on our side. Please send the file again.",
+        Lang.ID: "Terjadi kesalahan pada sistem. Silakan kirim ulang file ini.",
+    },
+    # Instead of the reason above, while the button is there.
+    "documents.retry": {
         Lang.VI: "Hệ thống gặp lỗi khi xử lý file. Anh/chị bấm Thử lại trong vòng 24 giờ; nếu vẫn "
         "lỗi, vui lòng gửi lại file.",
         Lang.EN: "Something went wrong on our side. Please press Try again within 24 hours. If it "

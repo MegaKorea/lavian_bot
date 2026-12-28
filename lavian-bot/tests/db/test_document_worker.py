@@ -20,7 +20,7 @@ from lavian.knowledge.ingestion import processing_limits
 from lavian.knowledge.parsing import reader
 from lavian.knowledge.queue import InMemoryIngestionQueue
 from lavian.knowledge.service import DocumentService
-from lavian.knowledge.types import DocumentFormat, DocumentStatus, RejectReason
+from lavian.knowledge.types import RETRY_PERIOD, DocumentFormat, DocumentStatus, RejectReason
 from lavian.llm.embeddings import FakeEmbeddingGateway
 from lavian.worker import celery_app, tasks
 from lavian.worker.telegram_files import MAX_FILE_BYTES
@@ -228,6 +228,23 @@ def test_sweep_reports_the_document_of_a_worker_that_died(
     [message] = telegram.messages
     assert message["chat_id"] == admin.telegram_user_id
     assert message["buttons"] == [("Thử lại", f"docs:retry:{abandoned}")]
+
+
+def test_late_failure_of_a_replacement_can_only_be_sent_again(worker, telegram, frozen_clock):
+    """As after a day without a worker."""
+    admin = worker.add_admin()
+    old = worker.wait(worker.records.add_document(admin, title=TITLE))
+    worker.add_document(
+        admin, replaces_id=old, claimed_at=frozen_clock.current - RETRY_PERIOD - timedelta(hours=1)
+    )
+    worker.sweep()
+    [message] = telegram.messages
+    assert message["buttons"] == []
+    assert message["text"].split("\n")[1:] == [
+        "Hệ thống gặp lỗi khi xử lý file. Anh/chị vui lòng gửi lại file.",
+        "Bản cũ vẫn đang được dùng.",
+    ]
+    assert worker.document(old)["status"] == DocumentStatus.READY
 
 
 def test_document_waits_while_documents_are_turned_off(start_worker, telegram, queue, frozen_clock):

@@ -7,7 +7,7 @@ from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.types import Role
 from lavian.knowledge.ingestion import IngestOutcome
-from lavian.knowledge.types import DocumentFormat, DocumentScope, Scope
+from lavian.knowledge.types import DocumentFormat, DocumentScope, RejectReason, Scope
 
 # What `unit_count` counts. Text files have nothing to count (B2).
 _UNITS: Final = {
@@ -32,13 +32,13 @@ def scope_text(scope: Scope, departments: Mapping[int, str], lang: Lang) -> str:
 def report_text(outcome: IngestOutcome, departments: Mapping[int, str], lang: Lang) -> str:
     """Return what the person responsible is told after a document was processed."""
     if outcome.failure:
-        reason = t(
-            f"documents.reason.{outcome.failure}",
-            lang,
-            pages=outcome.page_units,
-            free=outcome.free_page_units,
-        )
-        return t("documents.failed", lang, title=outcome.title, reason=reason)
+        key = "retry" if outcome.can_retry else f"reason.{outcome.failure}"
+        reason = t(f"documents.{key}", lang, pages=outcome.page_units, free=outcome.free_page_units)
+        text = t("documents.failed", lang, title=outcome.title, reason=reason)
+        # Documents no longer concern somebody who is not an administrator.
+        if outcome.replaced_document_id and outcome.failure != RejectReason.ADMIN_REVOKED:
+            text += "\n" + t("documents.old_version_kept", lang)
+        return text
 
     details = [outcome.title, scope_text(outcome.scope, departments, lang)]
     unit = _UNITS.get(outcome.file_format)

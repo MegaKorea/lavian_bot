@@ -146,6 +146,7 @@ def outcome(failure=None, **values) -> IngestOutcome:
         "file_format": DocumentFormat.PDF,
         "scope": Scope(DocumentScope.DEPARTMENTS, department_ids=(3,)),
         "failure": failure,
+        "can_retry": failure == RejectReason.SYSTEM,
         "replaced_document_id": None,
         "unit_count": None if failure else 12,
     }
@@ -202,7 +203,7 @@ async def test_ac22_report_is_in_the_display_language(
     people[7] = person(preferred_language=preferred, telegram_language_code=code)
     await reporter.send(outcome(RejectReason.SYSTEM))
     [message] = telegram.messages
-    reason = t("documents.reason.system", lang)
+    reason = t("documents.retry", lang)
     assert message["text"] == t("documents.failed", lang, title=TITLE, reason=reason)
     assert message["buttons"] == [(t("documents.btn_retry", lang), "docs:retry:12")]
 
@@ -212,6 +213,13 @@ async def test_ac3_only_a_failure_of_the_system_can_be_retried(reporter, telegra
     await reporter.send(outcome(reason, page_units=30, free_page_units=20))
     [message] = telegram.messages
     assert bool(message["buttons"]) == (reason == RejectReason.SYSTEM)
+
+
+async def test_failure_after_the_time_for_a_retry_has_no_button(reporter, telegram):
+    await reporter.send(outcome(RejectReason.SYSTEM, can_retry=False))
+    [message] = telegram.messages
+    assert message["buttons"] == []
+    assert "Thử lại" not in message["text"]
 
 
 async def test_somebody_who_is_no_longer_administrator_is_told(reporter, people, telegram):

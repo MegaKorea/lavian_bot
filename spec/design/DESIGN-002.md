@@ -486,6 +486,8 @@ dựng sẵn mà quên nâng giới hạn thì test báo.
 | Xoá khi bản thay đang chờ | Cả hai hàng mất; kết quả xử lý của bản thay bị bỏ |
 | Xoá đúng lúc bản thay hoàn tất | Bot báo tài liệu không còn, có thể vừa được thay, mời mở lại `/docs` |
 | Đổi phạm vi khi bản thay đang chờ | Áp cho cả hai hàng, nên bản mới không mang phạm vi cũ |
+| Bản thay lỗi | Báo cáo nêu lý do như thường, thêm câu "Bản cũ vẫn đang được dùng.". Không thêm sau `admin_revoked`: người nhận không còn quản lý tài liệu |
+| `failed/system` khi đã quá 24 giờ (không có worker suốt thời gian đó) | Báo cáo không có nút "Thử lại", câu báo chỉ mời gửi lại file |
 | Gửi báo cáo cho quản trị viên lỗi | Chỉ log; trạng thái vẫn xem được ở `/docs` |
 | Lỗi ngoài dự kiến trong handler tài liệu | `ErrorHandler` chung của `bot/app.py`: log, `MSG_AI_BUSY`, có `ApologyLimiter` giới hạn |
 
@@ -737,3 +739,4 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-28 — theo review TASK-002-05: mỗi file tối đa 10.000 đoạn (`too_long`); dòng của bảng không bị cắt khi vừa một đoạn
 - 2026-12-28 — làm rõ cách đọc bảng của DOCX theo review vòng 2 của TASK-002-16: phân biệt khung với bảng dữ liệu
 - 2026-12-28 — bổ sung quy tắc bảng của DOCX theo review vòng 3 của TASK-002-16: nhãn in đậm của biểu mẫu trống, dòng có ô gộp dọc
+- 2026-12-28 — theo TASK-002-06: báo cáo lỗi của bản thay nói bản cũ vẫn đang được dùng; lỗi hệ thống quá 24 giờ được báo không kèm nút thử lại

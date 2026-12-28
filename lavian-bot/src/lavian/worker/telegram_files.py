@@ -116,7 +116,7 @@ class DocumentReporter:
         )
         text = report_text(outcome, departments, lang)
         keyboard = None
-        if outcome.failure == RejectReason.SYSTEM:
+        if outcome.can_retry:
             keyboard = retry_keyboard(outcome.document_id, lang)
         # The name of a file may look like a link.
         await send_text(

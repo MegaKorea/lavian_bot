@@ -62,6 +62,7 @@ EXPECTED_KEYS = {
     *("lang.prompt", "lang.set", "guard.refusal"),
     *(f"documents.{name}" for name in ("not_found", "label_date", "label_copy")),
     *(f"documents.{name}" for name in ("btn_retry", "ready", "failed", "image_pages")),
+    *(f"documents.{name}" for name in ("retry", "old_version_kept")),
     *(f"documents.{name}" for name in ("scope_company", "role_employee")),
     *(f"documents.{name}" for name in ("role_manager", "role_director")),
     *(f"documents.{unit}{plural}" for unit in ("page", "sheet", "section") for plural in ("", "s")),

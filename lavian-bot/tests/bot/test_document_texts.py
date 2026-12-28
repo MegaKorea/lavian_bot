@@ -27,6 +27,7 @@ def report(lang=Lang.VI, **values) -> str:
         "file_format": DocumentFormat.PDF,
         "scope": Scope(DocumentScope.COMPANY),
         "failure": None,
+        "can_retry": values.get("failure") == RejectReason.SYSTEM,
         "replaced_document_id": None,
     }
     return report_text(IngestOutcome(**defaults | values), DEPARTMENTS, lang)
@@ -117,9 +118,9 @@ CASES = {
     RejectReason.TOO_LARGE: [("20 MB", "giải nén"), ("20 MB", "unpacked"), ("20 MB", "ekstrak")],
     RejectReason.ENCRYPTED: [("mật khẩu", "sao chép"), ("password", "copying"), ("sandi", "salin")],
     RejectReason.TOO_LONG: [
-        ("1.000 trang", "3 triệu ký tự", "1 triệu ô", "tách"),
-        ("1,000 pages", "3 million characters", "1 million cells", "split"),
-        ("1.000 halaman", "3 juta karakter", "1 juta sel", "bagi"),
+        ("1.000 trang", "3 triệu ký tự", "1 triệu ô", "mục nhỏ", "tách"),
+        ("1,000 pages", "3 million characters", "1 million cells", "small sections", "split"),
+        ("1.000 halaman", "3 juta karakter", "1 juta sel", "bagian kecil", "bagi "),
     ],
     RejectReason.CAPACITY: [("123", "45", "/docs")] * 3,
     RejectReason.ENCODING: [("UTF-8",)] * 3,
@@ -135,10 +136,43 @@ def test_ac3_text_covers_every_case_of_its_reason(reason):
         assert [part for part in parts if part not in text] == []
 
 
+def test_failure_after_the_time_for_a_retry_does_not_mention_the_button():
+    texts = [report(lang, failure=RejectReason.SYSTEM, can_retry=False) for lang in Lang]
+    assert [text.split("\n")[1] for text in texts] == [
+        "Hệ thống gặp lỗi khi xử lý file. Anh/chị vui lòng gửi lại file.",
+        "Something went wrong on our side. Please send the file again.",
+        "Terjadi kesalahan pada sistem. Silakan kirim ulang file ini.",
+    ]
+
+
+@pytest.mark.parametrize("reason", RejectReason)
+def test_failed_replacement_says_that_the_old_version_is_still_in_use(reason):
+    kept = [
+        "Bản cũ vẫn đang được dùng.",
+        "The old version is still in use.",
+        "Versi lama masih digunakan.",
+    ]
+    for lang, sentence in zip(Lang, kept, strict=True):
+        alone = report(lang, failure=reason)
+        replacement = report(lang, failure=reason, replaced_document_id=9)
+        # It is of no use to somebody who has lost the role.
+        added = "" if reason == RejectReason.ADMIN_REVOKED else f"\n{sentence}"
+        assert replacement == alone + added
+
+
+def test_successful_replacement_does_not_mention_the_old_version():
+    assert report(replaced_document_id=9) == report()
+
+
 @pytest.mark.parametrize("lang", Lang)
 def test_failure_fits_in_one_message(lang):
     for reason in RejectReason:
         text = report(
-            lang, title="🙂" * TITLE_LIMIT, failure=reason, page_units=9999, free_page_units=9999
+            lang,
+            title="🙂" * TITLE_LIMIT,
+            failure=reason,
+            page_units=9999,
+            free_page_units=9999,
+            replaced_document_id=9,
         )
         assert len(text.encode("utf-16-le")) // 2 <= MessageLimit.MAX_TEXT_LENGTH
