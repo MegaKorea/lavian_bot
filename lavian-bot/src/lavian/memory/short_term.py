@@ -43,6 +43,9 @@ class SessionMessage(BaseModel):
     content: str = Field(repr=False)
     ts: datetime
     turn: int
+    # The company documents that a reply may contain something of (REQ-002 AC-16, AC-17, AC-19).
+    # Only stored when there are any.
+    document_ids: tuple[int, ...] = Field(default=(), exclude_if=lambda ids: not ids)
 
 
 class TurnRef(NamedTuple):

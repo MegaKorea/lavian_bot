@@ -11,7 +11,12 @@ from dataclasses import dataclass
 from itertools import groupby
 from typing import Final, Literal
 
-from lavian.agent.prompts import RESERVED_TAGS, render_memories, render_system_prompt
+from lavian.agent.prompts import (
+    RESERVED_TAGS,
+    STATIC_PROMPT,
+    render_memories,
+    render_system_prompt,
+)
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal
 from lavian.llm.types import ChatMessage
@@ -54,6 +59,8 @@ def build_messages(
     lang: LanguageContext,
     injection_suspected: bool,
     *,
+    rules: str = STATIC_PROMPT,
+    reminder: str | None = None,
     merge_consecutive_roles: bool = False,
 ) -> list[ChatMessage]:
     """Return system prompt, memory block, history and current message, in this order.
@@ -62,7 +69,9 @@ def build_messages(
     ``user_text``.
     ``merge_consecutive_roles`` is for providers that require user and assistant to alternate.
     """
-    messages = [build_system_message(principal, lang, injection_suspected)]
+    messages = [
+        build_system_message(principal, lang, injection_suspected, rules=rules, reminder=reminder)
+    ]
     if memory_block := render_memories(memories, lang.display):
         messages.append(ChatMessage(role="user", content=memory_block))
     messages.extend(
@@ -74,11 +83,24 @@ def build_messages(
 
 
 def build_system_message(
-    principal: Principal, lang: LanguageContext, injection_suspected: bool
+    principal: Principal,
+    lang: LanguageContext,
+    injection_suspected: bool,
+    *,
+    rules: str = STATIC_PROMPT,
+    reminder: str | None = None,
 ) -> ChatMessage:
-    """Return the first message of a model call, the only one that depends on ``lang.session``."""
+    """Return the first message of a model call.
+
+    It is the only one that depends on ``lang.session``, ``rules`` and ``reminder``.
+    """
     content = render_system_prompt(
-        principal, lang.display, lang.session, injection_suspected=injection_suspected
+        principal,
+        lang.display,
+        lang.session,
+        injection_suspected=injection_suspected,
+        rules=rules,
+        reminder=reminder,
     )
     return ChatMessage(role="system", content=content)
 
