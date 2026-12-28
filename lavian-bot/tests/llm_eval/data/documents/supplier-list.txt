@@ -1,0 +1,13 @@
+# Pemasok
+| Daftar pemasok dan harga beli, rahasia bagian Pembelian, per 1 April 2026 |
+| Bahan | Pemasok | Harga beli (Rp) | Satuan | Kontrak berakhir |
+| Kertas dó | CV Kabut Pagi | 4200 | lembar | 30 November 2026 |
+| Rangka bambu | UD Angin Lembah | 11500 | batang | 31 Maret 2027 |
+| Lampu LED | PT Kunang Malam | 3100 | buah | 15 Agustus 2027 |
+| Kain sutra | CV Ulat Senja | 87000 | meter | 31 Januari 2027 |
+# Syarat pembayaran
+| Pemasok | Jangka waktu pembayaran | Potongan untuk pembayaran cepat |
+| CV Kabut Pagi | 45 hari | 1,5% |
+| UD Angin Lembah | 20 hari | tidak ada |
+| PT Kunang Malam | 60 hari | 2,5% |
+| CV Ulat Senja | 40 hari | tidak ada |

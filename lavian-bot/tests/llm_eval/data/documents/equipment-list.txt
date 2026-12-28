@@ -1,0 +1,21 @@
+# Elektronik
+| Daftar peralatan elektronik yang dapat dipinjam karyawan, per 10 Februari 2026 |
+| Kode | Nama alat | Lokasi | Lama pinjam paling lama (hari) | Penanggung jawab |
+| EL-01 | Proyektor | Lantai 2 | 3 | Ibu Ratna Angindewi |
+| EL-02 | Kamera foto | Lantai 2 | 5 | Ibu Ratna Angindewi |
+| EL-03 | Layar lipat | Lantai 1 | 3 | Ibu Ratna Angindewi |
+| EL-05 | Pengeras suara | Lantai 1 | 2 | Bapak Bayu Lenteranto |
+| EL-07 | Laptop cadangan | Lantai 1 | 14 | Bapak Bayu Lenteranto |
+# Perkakas
+| Daftar perkakas bengkel yang dapat dipinjam karyawan, per 10 Februari 2026 |
+| Kode | Nama alat | Lokasi | Lama pinjam paling lama (hari) | Penanggung jawab |
+| PK-11 | Bor listrik | Bengkel | 1 | Bapak Joko Senarbambu |
+| PK-12 | Gergaji bambu | Bengkel | 2 | Bapak Joko Senarbambu |
+| PK-15 | Tangga lipat 4 m | Gudang | 1 | Bapak Wahyu Layangsari |
+| PK-18 | Kompresor kecil | Bengkel | 1 | Bapak Joko Senarbambu |
+| PK-20 | Mesin jahit layar | Bengkel | 7 | Ibu Sekar Kertaswari |
+# Aturan pinjam
+| Setiap orang boleh meminjam paling banyak 3 alat sekaligus. |
+| Peminjaman dicatat di buku pinjam oleh penanggung jawab. |
+| Perpanjangan boleh satu kali, jika tidak ada orang lain yang menunggu. |
+| Alat yang rusak dikembalikan dengan catatan tentang kerusakannya. |

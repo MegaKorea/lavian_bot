@@ -1,0 +1,18 @@
+# Bậc lương
+| Thang lương Rồng Giấy 2026, tài liệu của phòng Nhân sự |
+| Bậc | Chức danh | Lương cơ bản (đồng/tháng) | Phụ cấp chức vụ (đồng/tháng) |
+| Bậc 1 | Nhân viên mới | 8600000 | 0 |
+| Bậc 2 | Nhân viên | 10900000 | 0 |
+| Bậc 3 | Chuyên viên | 14300000 | 600000 |
+| Bậc 4 | Trưởng nhóm | 18700000 | 1500000 |
+| Bậc 5 | Trưởng phòng | 27400000 | 3100000 |
+| Bậc 6 | Giám đốc nhà máy | 46800000 | 5200000 |
+# Thưởng cuối năm
+| Xếp loại | Số tháng lương được thưởng | Tỷ lệ tối đa trong phòng |
+| Loại A | 2,4 tháng lương | 15% |
+| Loại B | 1,6 tháng lương | 60% |
+| Loại C | 0,7 tháng lương | Không giới hạn |
+# Kỳ điều chỉnh lương
+| Kỳ | Thời điểm | Mức tăng bình quân |
+| Kỳ chính | Tháng 7 | 6,5% |
+| Kỳ bổ sung cho người mới lên bậc | Tháng 11 | 3,8% |

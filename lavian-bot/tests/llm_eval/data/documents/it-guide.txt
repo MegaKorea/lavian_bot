@@ -1,0 +1,47 @@
+# IT and security guide
+
+Paper Dragon Company, version of 20 January 2026. This guide is for everyone who uses a company computer or account.
+
+## Help desk
+
+The help desk answers on extension 330, from 07:30 to 18:00 on working days. Mr. Oliver Kitewell leads the team.
+
+Normal tickets get a first answer within 8 working hours. Urgent tickets, for example when a whole team cannot work, get an answer within 1 hour. Please do not mark a request for new equipment as urgent.
+
+## Passwords
+
+The password of your account needs at least 14 characters. Service accounts need at least 20 characters. Change your password every 180 days, and never use one of your last 6 passwords again.
+
+After 5 wrong attempts your account is locked for 25 minutes. The help desk can unlock it earlier when you call from your own extension.
+
+## Laptops and monitors
+
+Laptops are replaced every 4 years, monitors every 6 years. You can order a second monitor when you work with drawings or large tables.
+
+Report damage to a laptop within 24 hours. Repairs normally take 3 working days, and you get a spare laptop during that time.
+
+## Lost or stolen devices
+
+If a laptop or phone is lost or stolen, call the help desk within 2 hours, also at night. The device is then locked and wiped. A police report has to follow within 7 days.
+
+## Cloudkite VPN
+
+Outside of the office you reach the file server only through the Cloudkite VPN. A session ends after 10 hours, and then you have to sign in again. Connections from more than 2 devices at the same time are blocked.
+
+## Working from home
+
+You may work from home 2 days a week if your tasks allow it. Ask for it in the Kite system at least 5 working days in advance. Your manager may set one day on which the whole team is in the office.
+
+Use only the company laptop, and lock the screen when you leave the room.
+
+## New software
+
+Ask for new software in a ticket. The security check takes 4 working days. Free tools need the same check. Licences that nobody has used for 90 days are taken back.
+
+## Backups and deleted files
+
+The file server is saved every night at 23:00. Deleted files can be restored for 30 days, deleted e-mails for 60 days. Files that exist only on your laptop are not saved, so keep your work on the server.
+
+## Guest network
+
+Visitors use the network "Kite Guest". The access code changes every Monday, and the reception desk hands it out. Company laptops must not use this network.
