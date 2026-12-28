@@ -14,7 +14,7 @@ after `/new` still means the turn before it.
 
 import asyncio
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime
 from typing import Final, Literal, NamedTuple
 from uuid import UUID, uuid4
@@ -69,6 +69,11 @@ class Session(BaseModel):
     # There may be such a turn, but newer ones were opened since, so it is not known any more.
     previous_uncertain: bool = Field(default=False, exclude=True)
 
+    def without_turns(self, turns: Collection[int]) -> "Session":
+        """Return a copy without any message of these turns; everything else is kept."""
+        kept = [message for message in self.messages if message.turn not in turns]
+        return self.model_copy(update={"messages": kept})
+
 
 class _Superseded(Exception):  # noqa: N818
     """The message that a write belongs to was sent before the last reset."""
@@ -110,6 +115,7 @@ class SessionStore:
         content: str,
         *,
         message_id: int | None = None,
+        document_ids: Collection[int] = (),
     ) -> Session:
         """Add a message and restart the idle timeout; a user message starts a new turn.
 
@@ -117,6 +123,8 @@ class SessionStore:
         user message of the turn. If it was sent before the last reset, no message is stored and
         the result is ``superseded``: a session of its own, holding only this message if from the
         user. Such a turn becomes the latest one too, unless the new conversation has begun.
+
+        ``document_ids`` are the company documents that an assistant reply is based on.
         """
         # Lone surrogates cannot be encoded as UTF-8.
         content = content.encode("utf-8", "replace").decode("utf-8")
@@ -124,7 +132,7 @@ class SessionStore:
             return await self._open_turn(employee_id, content, message_id)
 
         def answer(session: Session | None) -> Session | None:
-            return session and self._with_message(session, role, content)
+            return session and self._with_message(session, role, content, document_ids)
 
         try:
             updated = await self._update(
@@ -135,7 +143,11 @@ class SessionStore:
         return updated or Session()
 
     async def remove_turn(self, employee_id: int, session_id: UUID, turn: int) -> int:
-        """Delete every message of one turn and return how many there were.
+        """Delete every message of one turn; see `remove_turns`."""
+        return await self.remove_turns(employee_id, session_id, (turn,))
+
+    async def remove_turns(self, employee_id: int, session_id: UUID, turns: Collection[int]) -> int:
+        """Delete every message of these turns, all or none, and return how many there were.
 
         Nothing happens if that session has ended. The session, its turn counter, reply language
         and remaining lifetime are kept.
@@ -147,11 +159,9 @@ class SessionStore:
             removed = 0
             if session is None or session.session_id != session_id:
                 return None
-            kept = [message for message in session.messages if message.turn != turn]
-            removed = len(session.messages) - len(kept)
-            if not removed:
-                return None
-            return session.model_copy(update={"messages": kept})
+            left = session.without_turns(turns)
+            removed = len(session.messages) - len(left.messages)
+            return left if removed else None
 
         await self._update(employee_id, remove, restart_timeout=False)
         return removed
@@ -202,10 +212,20 @@ class SessionStore:
         await self._transaction(replace, marker)
 
     def _with_message(
-        self, session: Session, role: Literal["user", "assistant"], content: str
+        self,
+        session: Session,
+        role: Literal["user", "assistant"],
+        content: str,
+        document_ids: Collection[int] = (),
     ) -> Session:
         turn = session.turn + 1 if role == "user" else session.turn
-        message = SessionMessage(role=role, content=content, ts=clock.now(), turn=turn)
+        message = SessionMessage(
+            role=role,
+            content=content,
+            ts=clock.now(),
+            turn=turn,
+            document_ids=tuple(document_ids),
+        )
         messages = _trim([*session.messages, message], self._max_messages)
         return session.model_copy(update={"turn": turn, "messages": messages})
 

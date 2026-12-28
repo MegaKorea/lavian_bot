@@ -96,6 +96,39 @@ def test_document_ids_are_stored_only_when_there_are_any() -> None:
     assert SessionMessage.model_validate_json(stored) == based_on_documents
 
 
+async def test_append_stores_the_documents_of_a_reply(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    await store.append(ALICE, "user", "phép năm?")
+    updated = await store.append(ALICE, "assistant", "14 ngày", document_ids=(3, 8))
+    await store.append(ALICE, "user", "cảm ơn")
+    await store.append(ALICE, "assistant", "vâng")
+    session = await store.load(ALICE)
+    assert updated.messages == session.messages[:2]
+    assert [message.document_ids for message in session.messages] == [(), (3, 8), (), ()]
+    raw = await fake_redis.get(KEY)
+    assert raw is not None
+    stored = json.loads(raw)["messages"]
+    assert [message.get("document_ids") for message in stored] == [None, [3, 8], None, None]
+
+
+async def test_session_stored_without_document_ids_is_still_read(
+    store: SessionStore, fake_redis: FakeAsyncRedis
+) -> None:
+    """As written by the version before company documents."""
+    message = {"content": "chào", "ts": "2026-01-01T00:00:00+07:00", "turn": 1}
+    stored = {
+        "session_id": str(uuid4()),
+        "turn": 1,
+        "reply_language": None,
+        "messages": [message | {"role": role} for role in ("user", "assistant")],
+    }
+    await fake_redis.set(KEY, json.dumps(stored))
+    session = await store.load(ALICE)
+    assert contents(session) == ["chào", "chào"]
+    assert [message.document_ids for message in session.messages] == [(), ()]
+
+
 async def test_ac7_session_expires_after_idle_timeout(
     store: SessionStore, fake_redis: FakeAsyncRedis
 ) -> None:
@@ -237,6 +270,45 @@ async def test_ac14_remove_turn_drops_user_and_assistant_of_that_turn_only(
     session = await store.append(ALICE, "user", "bốn")
     assert (session.session_id, session.turn) == (before.session_id, 4)
     assert [(m.content, m.turn) for m in session.messages] == [("bốn", 4)]
+
+
+async def test_remove_turns_drops_all_of_them_at_once(
+    store: SessionStore, fake_redis: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = await chat(store, "một", "hai", "ba", "bốn")
+    await store.set_reply_language(ALICE, Lang.EN)
+    await fake_redis.expire(KEY, 100)
+    execute, writes = Pipeline.execute, []
+
+    async def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
+        writes.append(self)
+        return await execute(self, *args, **kwargs)
+
+    monkeypatch.setattr(Pipeline, "execute", counted)
+    assert await store.remove_turns(ALICE, before.session_id, {2, 4, 9}) == 4
+    assert len(writes) == 1
+    session = await store.load(ALICE)
+    assert contents(session) == ["một", "re: một", "ba", "re: ba"]
+    assert (session.session_id, session.turn) == (before.session_id, 4)
+    assert session.reply_language is Lang.EN
+    assert await fake_redis.ttl(KEY) == 100
+
+
+async def test_remove_turns_without_anything_to_remove(store: SessionStore) -> None:
+    session = await chat(store, "một")
+    assert await store.remove_turns(ALICE, session.session_id, ()) == 0
+    assert await store.remove_turns(ALICE, session.session_id, {2}) == 0
+    assert await store.remove_turns(ALICE, uuid4(), {1}) == 0
+    assert await store.load(ALICE) == session
+
+
+async def test_session_without_turns_leaves_the_original_alone(store: SessionStore) -> None:
+    await chat(store, "một", "hai")
+    session = await store.append(ALICE, "user", "ba")
+    left = session.without_turns({1})
+    assert contents(left) == ["hai", "re: hai", "ba"]
+    assert (left.session_id, left.turn, left.previous) == (session.session_id, 3, session.previous)
+    assert len(session.messages) == 5
 
 
 async def test_remove_turn_without_session(store: SessionStore, fake_redis: FakeAsyncRedis) -> None:

@@ -4,9 +4,10 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import structlog
-from telegram import Bot
+from telegram import Bot, LinkPreviewOptions
 from telegram.constants import ChatAction, MessageLimit
 
 TYPING_INTERVAL = 4.0
@@ -49,11 +50,19 @@ def _last_break(text: str, start: int, end: int) -> int:
     return end
 
 
-async def send_text(bot: Bot, chat_id: int, text: str) -> None:
+async def send_text(bot: Bot, chat_id: int, text: str, *, link_preview: bool = True) -> None:
+    """Send the text in as many messages as it needs.
+
+    With a preview, Telegram's servers open the first link of a message as soon as it is sent. Turn
+    it off for a text that may contain a link from an untrusted source.
+    """
+    options: dict[str, Any] = {}
+    if not link_preview:
+        options["link_preview_options"] = LinkPreviewOptions(is_disabled=True)
     for chunk in split_message(text):
         if not chunk.strip():
             continue  # Telegram refuses blank messages, which would lose the remaining chunks.
-        await bot.send_message(chat_id=chat_id, text=chunk, parse_mode=None)
+        await bot.send_message(chat_id=chat_id, text=chunk, parse_mode=None, **options)
 
 
 async def _typing(bot: Bot, chat_id: int) -> None:
