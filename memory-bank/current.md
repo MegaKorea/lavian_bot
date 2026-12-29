@@ -1,8 +1,8 @@
 # Bàn giao · 29/12/2026
 
-[Nhật ký ngày](journal/2026/12/29/README.md) · [Phiên gần nhất](journal/2026/12/29/04-task-002-08.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
+[Nhật ký ngày](journal/2026/12/29/README.md) · [Phiên gần nhất](journal/2026/12/29/05-task-002-11.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
 
-**REQ-002 đạt 15/17 task**. [PR #37](https://github.com/MegaKorea/lavian_bot/pull/37) đã qua review và kiểm thử tại máy. Chỉ merge khi CI đạt ở commit cuối.
+**REQ-002 đạt 16/17 task**. [PR #38](https://github.com/MegaKorea/lavian_bot/pull/38) đã qua review và kiểm thử tại máy, có bằng chứng AC-1 tới AC-22 trên CI. Chỉ merge khi CI đạt ở commit cuối.
 
 **REQ-001 chưa nghiệm thu.** 30/31 task hoàn thành. Chỉ TASK-001-23 còn ở trạng thái `reviewed`.
 
@@ -21,7 +21,7 @@
 **Việc tiếp theo**
 
 1. TASK-001-31 đã merge, nhưng chưa có ghi nhận review cho phần sửa sau lần duyệt ([phiên 09](journal/2026/12/24/09-pull-request-31.md)). Review phần đó, rồi chạy lại bộ injection trên prompt cuối, người đọc xác nhận AC-28.
-2. [REQ-002](requirements/REQ-002.md) tiếp tục với TASK-002-11. Giữ worktree task-002-12. Rà câu 36 khi thử thật. Hỏi trước khi chạy thật task 13.
+2. [REQ-002](requirements/REQ-002.md) chỉ còn TASK-002-13, cần xác nhận ngân sách, nhà cung cấp embedding và máy Linux thử nghiệm. Giữ worktree task-002-12. Rà câu 36 khi thử thật. Hỏi trước khi chạy thật task 13.
 3. Worktree `task-002-01` giữ `.venv` dùng để chạy test cho các worktree khác. Các worktree còn lại, trừ `task-002-12`, không còn việc dở.
 
 **Chờ người dùng quyết** — ADR-001 tới ADR-014 vẫn ở trạng thái `proposed`.
