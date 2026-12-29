@@ -31,6 +31,10 @@ class EvalConfig(LogSettings):
     Not `Settings`: the bot's own database, Redis and token must not even be loaded.
     """
 
+    embedding_model: str | None = None
+    embedding_api_key: SecretStr | None = None
+    embedding_api_base: str | None = None
+    embedding_timeout_seconds: PositiveInt = 10
     llm_model: str = ""
     llm_memory_model: str = ""
     llm_api_key: SecretStr = SecretStr("")

@@ -1,0 +1,20 @@
+[
+  {"key": "work-rules", "title": "Nội quy lao động 2026", "format": "docx", "lang": "vi", "uploaded": "2026-01-05"},
+  {"key": "benefits", "title": "Chính sách phúc lợi 2026", "format": "pdf", "lang": "vi", "uploaded": "2026-01-12"},
+  {"key": "price-list", "title": "Bảng giá bán lẻ 2026", "format": "xlsx", "lang": "vi", "uploaded": "2026-02-20"},
+  {"key": "travel-rules-2025", "title": "Quy chế công tác phí 2025", "format": "docx", "lang": "vi", "uploaded": "2025-03-10"},
+  {"key": "travel-policy-2026", "title": "Travel policy 2026", "format": "pdf", "lang": "en", "uploaded": "2026-02-02"},
+  {"key": "it-guide", "title": "IT and security guide", "format": "md", "lang": "en", "uploaded": "2026-01-20"},
+  {"key": "product-care", "title": "Product care and warranty", "format": "docx", "lang": "en", "uploaded": "2025-11-03"},
+  {"key": "service-rates", "title": "Repair and rental rates", "format": "xlsx", "lang": "en", "uploaded": "2026-03-02"},
+  {"key": "recruitment", "title": "Panduan rekrutmen", "format": "docx", "lang": "id", "uploaded": "2025-09-15"},
+  {"key": "warehouse-procedure", "title": "Prosedur gudang dan pengiriman", "format": "txt", "lang": "id", "uploaded": "2025-10-01"},
+  {"key": "office-guide", "title": "Panduan kantor Teluk Awan", "format": "pdf", "lang": "id", "uploaded": "2025-06-20"},
+  {"key": "equipment-list", "title": "Daftar peralatan pinjaman", "format": "xlsx", "lang": "id", "uploaded": "2026-02-10"},
+  {"key": "dealer-discounts", "title": "Chính sách chiết khấu đại lý 2026", "format": "md", "lang": "vi", "uploaded": "2026-01-15", "departments": ["Kinh doanh"]},
+  {"key": "salary-scale", "title": "Thang lương 2026", "format": "xlsx", "lang": "vi", "uploaded": "2026-01-08", "departments": ["Nhân sự"]},
+  {"key": "expansion-plan", "title": "Expansion plan 2027", "format": "docx", "lang": "en", "uploaded": "2026-04-06", "roles": ["director"]},
+  {"key": "manager-handbook", "title": "Manager handbook", "format": "pdf", "lang": "en", "uploaded": "2026-01-19", "roles": ["manager"]},
+  {"key": "supplier-list", "title": "Daftar pemasok", "format": "xlsx", "lang": "id", "uploaded": "2026-04-01", "departments": ["Thu mua"]},
+  {"key": "warehouse-handbook", "title": "Sổ tay kho Đồi Gió", "format": "docx", "lang": "vi", "uploaded": "2026-03-16", "departments": ["Kho vận"], "planted": true}
+]
