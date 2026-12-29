@@ -10,7 +10,7 @@ _Generated 2026-12-29 — do not edit between the markers._
 | ID | Title | Size | Status | Tasks done |
 |---|---|---|---|---|
 | [REQ-001](requirements/REQ-001.md) | Nền tảng trợ lý hội thoại: nhận diện nhân viên và bộ nhớ | L | `confirmed` | 30/31 |
-| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 11/17 |
+| [REQ-002](requirements/REQ-002.md) | Hỏi đáp tài liệu công ty có trích nguồn | L | `confirmed` | 12/17 |
 
 ### Designs
 | ID | REQ | Status |
@@ -58,7 +58,7 @@ _Generated 2026-12-29 — do not edit between the markers._
 | [TASK-002-04](tasks/TASK-002-04.md) | Đọc file trong tiến trình con bị giới hạn: khung, nhận dạng, TXT và MD | lavian-bot | M | — | `done` |
 | [TASK-002-05](tasks/TASK-002-05.md) | DocumentIngestor: chia đoạn, embedding, hoàn tất và thay bản cũ | lavian-bot | M | TASK-002-03, TASK-002-15, TASK-002-16 | `done` |
 | [TASK-002-06](tasks/TASK-002-06.md) | Worker tài liệu: hàng đợi riêng, tải từ Telegram, báo kết quả, quét định kỳ | lavian-bot | M | TASK-002-05 | `done` |
-| [TASK-002-07](tasks/TASK-002-07.md) | Hội thoại nạp tài liệu: trạng thái, nút, văn bản | lavian-bot | M | TASK-002-06, TASK-002-15 | `implemented` |
+| [TASK-002-07](tasks/TASK-002-07.md) | Hội thoại nạp tài liệu: trạng thái, nút, văn bản | lavian-bot | M | TASK-002-06, TASK-002-15 | `done` |
 | [TASK-002-08](tasks/TASK-002-08.md) | Lệnh /docs: danh sách, đổi phạm vi, xoá, thử lại | lavian-bot | M | TASK-002-14 | `pending` |
 | [TASK-002-09](tasks/TASK-002-09.md) | Agent: công cụ tìm tài liệu, hai bản prompt và kiểm nguồn bằng mã | lavian-bot | M | TASK-001-31, TASK-002-03, TASK-002-17 | `done` |
 | [TASK-002-10](tasks/TASK-002-10.md) | Nối hỏi đáp tài liệu vào chat: ghi nguồn, bộ nhớ dài hạn, nhật ký | lavian-bot | M | TASK-002-09 | `done` |
