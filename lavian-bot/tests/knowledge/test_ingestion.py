@@ -47,8 +47,8 @@ def test_all_limits_follow_the_setting(settings):
     settings.document_process_timeout_seconds = 1000
     assert processing_limits(settings) == ProcessingLimits(
         timeout_seconds=1000,
-        soft_limit_seconds=1060,
-        hard_limit_seconds=1120,
+        soft_limit_seconds=1090,
+        hard_limit_seconds=1150,
         abandoned_after=timedelta(seconds=1300),
     )
 

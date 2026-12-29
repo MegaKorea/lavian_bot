@@ -27,7 +27,7 @@ from lavian.db.engine import create_engine, create_session_factory
 from lavian.db.models import Employee, EmployeeStatus, MemoryItem
 from lavian.memory.long_term.snapshots import ExtractionSnapshotStore
 from lavian.worker.publisher import create_publisher
-from lavian.worker.queue import CeleryExtractionQueue
+from lavian.worker.queue import CeleryExtractionQueue, CeleryIngestionQueue, CeleryPublisher
 from tests.db.conftest import ALEMBIC_INI
 from tests.llm_eval.environment import REDIS_VARIABLE, require_test_redis
 
@@ -123,12 +123,12 @@ def running_worker(log: Path) -> Iterator[subprocess.Popen[bytes]]:
                 process.wait()
 
 
-def extraction_events(log: Path) -> list[str]:
-    """Return how each attempt ended; the lines that are not JSON are Celery's banner."""
+def task_events(log: Path) -> list[str]:
+    """Return how each task ended; the lines that are not JSON are Celery's banner."""
     # The worker may be writing the last line right now.
     *lines, _ = log.read_text(encoding="utf-8", errors="replace").split("\n")
     events = [json.loads(line).get("event", "") for line in lines if line.startswith("{")]
-    return [event for event in events if event.startswith("memory.extract")]
+    return [event for event in events if event.startswith(("memory.extract", "documents."))]
 
 
 def test_worker_command_handles_two_tasks_in_a_row(
@@ -155,7 +155,8 @@ def test_worker_command_handles_two_tasks_in_a_row(
         engine, redis = create_engine(empty_database), Redis.from_url(redis_url)
         sessions = create_session_factory(engine)
         snapshots, publisher = ExtractionSnapshotStore(redis, settings), create_publisher(settings)
-        queue, session_id = CeleryExtractionQueue(publisher), uuid4()
+        shared = CeleryPublisher(publisher)
+        queue, session_id = CeleryExtractionQueue(shared), uuid4()
 
         async def count_items() -> int:
             async with sessions() as session:
@@ -170,8 +171,10 @@ def test_worker_command_handles_two_tasks_in_a_row(
             for turn in (1, 2):
                 await snapshots.put(owner, session_id, turn, "user", "assistant")
                 await queue.enqueue(owner, session_id, turn)
+            # Left from a time when documents were turned on. It must not stay in its queue.
+            await CeleryIngestionQueue(shared).enqueue(1)
             deadline = time.monotonic() + TASKS_TIMEOUT_SECONDS
-            while len(extraction_events(log)) < 2 and process.poll() is None:
+            while len(task_events(log)) < 3 and process.poll() is None:
                 if time.monotonic() > deadline:
                     break
                 await asyncio.sleep(0.2)
@@ -186,7 +189,8 @@ def test_worker_command_handles_two_tasks_in_a_row(
         items = asyncio.run(scenario(process))
     output = log.read_text(encoding="utf-8", errors="replace")
     # A failed attempt is logged under another name, even if its retry succeeds.
-    assert extraction_events(log) == ["memory.extract"] * 2, output
+    expected = ["documents.turned_off", "memory.extract", "memory.extract"]
+    assert sorted(task_events(log)) == expected, output
     assert items == 2, output
     if sys.platform != "win32":  # where `terminate` kills the process
         assert process.returncode == 0, output

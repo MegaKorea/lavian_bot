@@ -8,14 +8,16 @@ from contextlib import closing, suppress
 from uuid import UUID
 
 import pytest
+from celery import Celery
 from fakeredis import TcpFakeServer
 from kombu.exceptions import OperationalError
 from pydantic import SecretStr
 
 from lavian.bot.handlers.chat import ENQUEUE_TIMEOUT_SECONDS
+from lavian.worker.celery_app import _celery_config
 from lavian.worker.celery_app import app as worker_app
 from lavian.worker.publisher import create_publisher
-from lavian.worker.queue import CeleryExtractionQueue
+from lavian.worker.queue import CeleryExtractionQueue, CeleryIngestionQueue, CeleryPublisher
 from tests.worker.conftest import eventually
 
 
@@ -80,7 +82,9 @@ def relay(settings, monkeypatch):
 
 
 async def test_close_ends_the_connections_but_not_those_of_later_publishers(settings, relay):
-    first, second = (CeleryExtractionQueue(create_publisher(settings)) for _ in range(2))
+    first, second = (
+        CeleryExtractionQueue(CeleryPublisher(create_publisher(settings))) for _ in range(2)
+    )
     await first.enqueue(1, UUID(int=7), 1)
     assert relay.open
     first.close()
@@ -94,7 +98,7 @@ async def test_close_ends_the_connections_but_not_those_of_later_publishers(sett
 
 
 async def test_ac10_close_does_not_wait_for_a_broker_that_stops_answering(settings, relay):
-    queue = CeleryExtractionQueue(create_publisher(settings))
+    queue = CeleryExtractionQueue(CeleryPublisher(create_publisher(settings)))
     await queue.enqueue(1, UUID(int=7), 1)
     relay.stalled = True
     publish = asyncio.create_task(queue.enqueue(1, UUID(int=7), 2))
@@ -116,7 +120,7 @@ async def test_ac10_dead_broker_fails_soon_without_blocking_the_loop(
         if listening:
             server.listen()
         use_broker(settings, monkeypatch, server.getsockname()[1])
-        queue = CeleryExtractionQueue(create_publisher(settings))
+        queue = CeleryExtractionQueue(CeleryPublisher(create_publisher(settings)))
         started = time.monotonic()
         enqueued = asyncio.create_task(queue.enqueue(1, UUID(int=7), 3))
         longest_gap, last = 0.0, started
@@ -130,6 +134,31 @@ async def test_ac10_dead_broker_fails_soon_without_blocking_the_loop(
     assert longest_gap < 1
 
 
+async def test_ac2_documents_do_not_wait_among_the_other_tasks(settings, relay):
+    publisher = CeleryPublisher(create_publisher(settings))
+    await CeleryExtractionQueue(publisher).enqueue(1, UUID(int=7), 1)
+    await CeleryIngestionQueue(publisher).enqueue(12)
+    publisher.close()
+
+    worker = Celery("worker", set_as_current=False)
+    worker.conf.update(_celery_config())
+    found = {}
+    with worker.connection() as connection:
+        # As a worker does when it starts.
+        queues = [queue(connection.default_channel) for queue in worker.amqp.queues.values()]
+        for queue in queues:
+            queue.declare()
+        await CeleryExtractionQueue(CeleryPublisher(worker)).enqueue(1, UUID(int=7), 2)
+        await CeleryIngestionQueue(CeleryPublisher(worker)).enqueue(13)
+        for queue in queues:
+            while message := queue.get(no_ack=True):
+                found.setdefault(queue.name, []).append(message.payload[0])
+    assert found == {
+        "celery": [[1, str(UUID(int=7)), 1], [1, str(UUID(int=7)), 2]],
+        "documents": [[12], [13]],
+    }
+
+
 def test_publisher_and_worker_use_the_same_queue(settings):
     publisher = create_publisher(settings)
     for name in ("broker_url", "task_default_queue", "task_serializer"):
@@ -138,8 +167,6 @@ def test_publisher_and_worker_use_the_same_queue(settings):
 
 @pytest.mark.parametrize("shared", [True, False])
 def test_broker_key_prefix_matches_worker(settings, monkeypatch, shared):
-    from lavian.worker.celery_app import _celery_config
-
     if shared:
         monkeypatch.setenv("CELERY_BROKER_URL", settings.redis_url.get_secret_value())
         settings.celery_broker_url = settings.redis_url

@@ -91,8 +91,8 @@ def processing_limits(settings: Settings) -> ProcessingLimits:
     timeout = settings.document_process_timeout_seconds
     return ProcessingLimits(
         timeout_seconds=timeout,
-        soft_limit_seconds=timeout + 60,
-        hard_limit_seconds=timeout + 120,
+        soft_limit_seconds=timeout + 90,
+        hard_limit_seconds=timeout + 150,
         abandoned_after=timedelta(seconds=timeout + 300),
     )
 

@@ -293,7 +293,7 @@ AgentReply(text, display_text, sources, document_ids, searches, …)
 
 | Task | Hàng đợi | Ghi chú |
 |---|---|---|
-| `lavian.ingest_document(document_id)` | `documents` | Thời hạn thật `T` trên loop; soft `T`+60, hard `T`+120 (qua `task_annotations`) chỉ là lưới an toàn. Không tự thử lại: lỗi hệ thống → `failed`, quản trị viên bấm thử lại |
+| `lavian.ingest_document(document_id)` | `documents` | Thời hạn thật `T` trên loop; soft `T`+90, hard `T`+150 (qua `task_annotations`) chỉ là lưới an toàn. Không tự thử lại: lỗi hệ thống → `failed`, quản trị viên bấm thử lại |
 | `lavian.sweep_documents()` | mặc định, beat 5 phút | (1) `processing` chưa ai nhận quá 5 phút → gửi lại task; (2) đã nhận quá `T`+300 giây → `failed/system` và báo; (3) `failed` quá 24 giờ → xoá |
 
 - `lavian worker` kiểm lúc khởi động: `DOCUMENT_PARSE_TIMEOUT_SECONDS` phải nhỏ hơn `T`, sai thì dừng với lời báo, như cách nó kiểm `MEMORY_EXTRACT_TIMEOUT_SECONDS`.
@@ -486,6 +486,8 @@ dựng sẵn mà quên nâng giới hạn thì test báo.
 | Xoá khi bản thay đang chờ | Cả hai hàng mất; kết quả xử lý của bản thay bị bỏ |
 | Xoá đúng lúc bản thay hoàn tất | Bot báo tài liệu không còn, có thể vừa được thay, mời mở lại `/docs` |
 | Đổi phạm vi khi bản thay đang chờ | Áp cho cả hai hàng, nên bản mới không mang phạm vi cũ |
+| Bản thay lỗi | Báo cáo nêu lý do như thường, thêm câu "Bản cũ vẫn đang được dùng.". Không thêm sau `admin_revoked`: người nhận không còn quản lý tài liệu |
+| `failed/system` khi đã quá 24 giờ (không có worker suốt thời gian đó) | Báo cáo không có nút "Thử lại", câu báo chỉ mời gửi lại file |
 | Gửi báo cáo cho quản trị viên lỗi | Chỉ log; trạng thái vẫn xem được ở `/docs` |
 | Lỗi ngoài dự kiến trong handler tài liệu | `ErrorHandler` chung của `bot/app.py`: log, `MSG_AI_BUSY`, có `ApologyLimiter` giới hạn |
 
@@ -737,3 +739,5 @@ Mọi mục của vòng 2 được nhận. Còn bảy góp ý nhỏ, đã áp d�
 - 2026-12-28 — theo review TASK-002-05: mỗi file tối đa 10.000 đoạn (`too_long`); dòng của bảng không bị cắt khi vừa một đoạn
 - 2026-12-28 — làm rõ cách đọc bảng của DOCX theo review vòng 2 của TASK-002-16: phân biệt khung với bảng dữ liệu
 - 2026-12-28 — bổ sung quy tắc bảng của DOCX theo review vòng 3 của TASK-002-16: nhãn in đậm của biểu mẫu trống, dòng có ô gộp dọc
+- 2026-12-28 — theo TASK-002-06: báo cáo lỗi của bản thay nói bản cũ vẫn đang được dùng; lỗi hệ thống quá 24 giờ được báo không kèm nút thử lại
+- 2026-12-28 — theo review TASK-002-06: soft limit `T`+90, hard limit `T`+150 (trước là 60 và 120), để kịp ghi lỗi và gửi báo cáo khi database và Telegram cùng chậm

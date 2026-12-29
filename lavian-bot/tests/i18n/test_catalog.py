@@ -18,6 +18,7 @@ from lavian.i18n.detect import guess_language
 from lavian.i18n.resolve import resolve_display_language
 from lavian.i18n.translate import t, welcome_text
 from lavian.i18n.types import LANG_LABELS, Lang
+from lavian.knowledge.types import RejectReason
 
 I18N_DIR = Path(lavian.i18n.__file__).parent
 TELEGRAM_MAX_MESSAGE = 4096
@@ -60,11 +61,22 @@ EXPECTED_KEYS = {
     *("new.done", "help.header", "unknown_command"),
     *("lang.prompt", "lang.set", "guard.refusal"),
     *(f"documents.{name}" for name in ("not_found", "label_date", "label_copy")),
+    *(f"documents.{name}" for name in ("btn_retry", "ready", "failed", "image_pages")),
+    *(f"documents.{name}" for name in ("retry", "old_version_kept")),
+    *(f"documents.{name}" for name in ("scope_company", "role_employee")),
+    *(f"documents.{name}" for name in ("role_manager", "role_director")),
+    *(f"documents.{unit}{plural}" for unit in ("page", "sheet", "section") for plural in ("", "s")),
+    *(f"documents.reason.{reason}" for reason in RejectReason),
     *(f"sources.{name}" for name in ("one", "header", "page", "pages")),
     *(f"sources.{name}" for name in ("section", "sheet", "quote")),
 }
 # Only placeholders and separators, or a word that all three languages use.
-SAME_IN_EVERY_LANGUAGE = {"admin.pending.row", "sources.sheet"}
+SAME_IN_EVERY_LANGUAGE = {
+    "admin.pending.row",
+    "sources.sheet",
+    "documents.sheet",
+    "documents.sheets",
+}
 # English names the month, so that 03/11 cannot be read as a day in March.
 DATE_FORMATS = {"%d/%m/%Y", "%d %b %Y"}
 
@@ -87,6 +99,11 @@ SAMPLE_PARAMS: dict[str, Any] = {
     "number": 2,
     "value": "Nghỉ phép năm",
     "source": "Quy định nghỉ phép 2027, trang 3, 5",
+    "details": "Leave 2027 · Sales",
+    "count": 12,
+    "pages": "2, 5",
+    "free": 45,
+    "reason": "Error.",
 }
 
 
@@ -225,6 +242,12 @@ def test_ac20_command_descriptions_present_for_all_commands() -> None:
         ("documents.label_copy", "Quy định nghỉ phép (nạp ngày 03/11/2026, bản 2)"),
         ("sources.one", "Nguồn: Quy định nghỉ phép 2027, trang 3, 5."),
         ("sources.header", "Nguồn:"),
+        ("documents.btn_retry", "Thử lại"),
+        ("documents.scope_company", "Toàn công ty"),
+        ("documents.role_employee", "Nhân viên"),
+        ("documents.role_manager", "Quản lý"),
+        ("documents.role_director", "Giám đốc"),
+        ("documents.ready", "Đã dùng được: Leave 2027 · Sales."),
     ],
 )
 def test_ac20_vietnamese_text_matches_design(key: str, expected: str) -> None:

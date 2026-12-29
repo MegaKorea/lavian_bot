@@ -1,6 +1,8 @@
-# Bàn giao · 24/12/2026
+# Bàn giao · 28/12/2026
 
-[Nhật ký ngày](journal/2026/12/24/README.md) · [Kiểm tra thật](journal/2026/12/24/06-req001-validation.md) · [Phiên gần nhất](journal/2026/12/24/10-req-002-specs.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
+[Nhật ký ngày](journal/2026/12/28/README.md) · [Kiểm tra thật](journal/2026/12/24/06-req001-validation.md) · [Phiên gần nhất](journal/2026/12/28/01-req-002-code.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
+
+**REQ-002: 11/17 task xong**, các phần đọc, nạp, tìm, trả lời và worker đã có; dừng theo yêu cầu người dùng ngày 28/12. Tính năng mặc định tắt.
 
 **REQ-001 chưa nghiệm thu.** 30/31 task hoàn thành. Chỉ TASK-001-23 còn ở trạng thái `reviewed`.
 
@@ -19,7 +21,8 @@
 **Việc tiếp theo**
 
 1. TASK-001-31 đã merge, nhưng chưa có ghi nhận review cho phần sửa sau lần duyệt ([phiên 09](journal/2026/12/24/09-pull-request-31.md)). Review phần đó, rồi chạy lại bộ injection trên prompt cuối, người đọc xác nhận AC-28.
-2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): REQ `confirmed`, DESIGN-002 `approved` với các đề xuất mặc định, 17 task. Đặc tả ở [PR #21](https://github.com/MegaKorea/lavian_bot/pull/21), nhánh `feat/req-002-company-documents`. Các worktree `task-002-01` (review đạt), `task-002-02` (có mã, chưa review), `task-002-04` (chưa có mã) có thay đổi chưa commit. `uv` 0.14.0 đã cài trên máy dev. Người dùng cho phép các task của REQ-002 tự commit, mở PR và merge khi review và CI đạt.
+2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): làm TASK-002-07, rồi 14, 08, 11. TASK-002-12 viết dở ở worktree `task-002-12`, commit `5630a09`, chưa đẩy lên. TASK-002-13 cần dịch vụ thật và tốn phí, hỏi người dùng trước. Người dùng cho phép các task của REQ-002 tự commit, mở PR và merge khi review và CI đạt. Kiểm [PR #33](https://github.com/MegaKorea/lavian_bot/pull/33) (TASK-002-06) đã merge chưa trước khi bắt đầu.
+3. Worktree `task-002-01` giữ `.venv` dùng để chạy test cho các worktree khác. Các worktree còn lại, trừ `task-002-12`, không còn việc dở.
 
 **Chờ người dùng quyết** — ADR-001 tới ADR-014 vẫn ở trạng thái `proposed`.
 
@@ -27,6 +30,7 @@
 
 **Cần lưu ý**
 
+- Chưa đặt `EMBEDDING_MODEL` ở môi trường thật trước khi xong TASK-002-14. Khi bật, beat và cả hai worker cần cùng giá trị.
 - `LLM_MODEL` phải hỗ trợ gọi công cụ: mọi lượt chat đều kèm `set_reply_language` ([TASK-001-29](journal/2026/12/23/03-model-language-request-29.md)).
 - [18 kiểm thử đổi tên đã đạt](journal/2026/12/18/01-setname.md). Chưa thử Telegram thật. [Timeout LiteLLM](issues/LLM-001.md) và [lỗi kiểm tra tĩnh](issues/CHECKS-001.md) đã được sửa ở `2e1d963`.
 - Thao tác Git từ repo gốc. [GitHub Actions](../.github/workflows/ci-cd.yml) chạy CI trên PR và main, lưu wheel sau khi push lên main. Chưa triển khai bot lên máy chủ.
