@@ -21,6 +21,8 @@ from lavian.db.engine import create_session_factory, session_scope
 from lavian.db.models import Employee, EmployeeStatus
 from lavian.i18n.types import Lang
 from lavian.identity.service import IdentityService
+from lavian.knowledge.search import DocumentSearch
+from lavian.llm.embeddings import LiteLLMEmbeddingGateway
 from lavian.llm.gateway import LLMGateway
 from lavian.llm.types import ChatMessage, LLMResult, Purpose, ToolSchema
 from lavian.memory.long_term.enqueue import InMemoryExtractionQueue
@@ -109,7 +111,13 @@ class EvalUser:
         services.identity = IdentityService(
             create_session_factory(services.engine), redis, services.sessions.reset
         )
-        services.agent_runner = AgentRunner(gateway, services.memory, settings)
+        search = None
+        if settings.documents_enabled:
+            search = DocumentSearch(
+                LiteLLMEmbeddingGateway(settings), create_session_factory(services.engine), settings
+            )
+        services.agent_runner = AgentRunner(gateway, services.memory, settings, documents=search)
+        self.display = Lang.VI
         self.queue = services.extraction_queue = InMemoryExtractionQueue()
         # Items that the model proposed to store in `remember` and that were not stored.
         self.filtered = 0
@@ -213,7 +221,7 @@ class EvalUser:
     async def say(self, text: str) -> str:
         """Send a message through the chat handler, then run the extractions it asked for."""
         sent, queued = len(self.telegram.bot.texts), len(self.queue.calls)
-        await self.telegram.dispatch(make_user(self.id, "vi"), text)
+        await self.telegram.dispatch(make_user(self.id, self.display.value), text)
         # Only an answer of the agent is stored, not an apology.
         messages = (await self.container.sessions.load(self.id)).messages
         check(bool(messages) and messages[-1].role == "assistant", "answered")

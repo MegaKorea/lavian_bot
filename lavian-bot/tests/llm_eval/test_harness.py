@@ -532,7 +532,9 @@ def test_missing_variables_are_named(fake_env) -> None:
 
 
 def test_config_holds_only_model_settings() -> None:
-    model_settings = {name for name in Settings.model_fields if name.startswith("llm_")}
+    model_settings = {
+        name for name in Settings.model_fields if name.startswith(("llm_", "embedding_"))
+    }
     assert set(EvalConfig.model_fields) == model_settings | {"log_level"}
 
 

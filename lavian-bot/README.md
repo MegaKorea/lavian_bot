@@ -202,6 +202,25 @@ Mỗi ca chạy tối đa ba lần, đạt khi ít nhất hai lần đạt; dừ
 đạt, model và tên kiểm tra bị trượt, không ghi câu trả lời. Kết quả `filtered` nghĩa là ca đạt nhờ bộ lọc production:
 model vẫn đề xuất ghi nhớ, cột `filtered` ghi số lần như vậy. Chạy một nhóm: thêm `-k ac19`.
 
+### Bộ câu hỏi tài liệu REQ-002
+
+Bộ này có tính phí. Chỉ chạy khi được duyệt chi phí, trên máy Linux thử nghiệm và Redis riêng cho test.
+Ngoài các biến của bộ LLM eval ở trên, đặt `EMBEDDING_MODEL`, `EMBEDDING_API_KEY` của nhà cung cấp
+embedding và `EMBEDDING_API_BASE` nếu cần. Không dùng khoá chat thay cho khoá embedding.
+Khi đặt model embedding, các bộ REQ-001 cũng dùng prompt có tìm tài liệu. Để trống để dùng prompt cũ.
+
+```powershell
+uv run pytest -m llm_eval tests/llm_eval/test_company_documents.py
+```
+
+Bộ đo tạo 18 file hư cấu từ văn bản, nạp vào database tạm riêng rồi chạy 117 ca, mỗi ca đúng một lần.
+Bảng cuối ghi số đạt và mã câu trượt theo nhóm, ngôn ngữ, câu khác ngôn ngữ nguồn và câu tra mã.
+Đặt `LLM_EVAL_REVIEW_FILE` như bên dưới nếu cần đọc lại câu trả lời. Bản ghi có thể chứa nội dung tài liệu mẫu.
+
+Theo DESIGN-002, ước tính 245–369 lượt chat và 130–250 lượt embedding, khoảng 1,3 triệu token đầu vào.
+Ước tính phần chat dưới 1 USD cho GPT-5 mini, 2 USD cho Claude Haiku 4.5 hoặc 5 USD cho Claude Sonnet 4.6.
+Giá thực tế phụ thuộc nhà cung cấp. Kiểm tra giá trước khi chạy. Các lượt chạy lại và bộ REQ-001 tính riêng.
+
 ## Chạy LLM eval đa ngôn ngữ
 
 Hai bộ chạy với model thật, mỗi ca **một lần**, cùng điều kiện và biến môi trường như mục trên. **Mỗi lần chạy tốn tiền**:
