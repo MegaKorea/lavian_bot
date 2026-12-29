@@ -56,14 +56,20 @@ class RateLimiter:
         self._settings = settings
         self._redis = redis
 
-    async def hit(self, employee_id: int, kind: Literal["minute", "day"]) -> RateDecision:
+    async def hit(
+        self, employee_id: int, kind: Literal["minute", "day", "documents"]
+    ) -> RateDecision:
         """Count one message and tell whether it is within the quota."""
         settings = self._settings or get_settings()
         now = clock.now()
-        if kind == "minute":
+        if kind != "day":
             limit, ttl = settings.rate_limit_per_minute, _MINUTE_TTL
             window = now.strftime(_MINUTE_FORMAT)
-            key = f"rl:m:{employee_id}:{window}"
+            prefix = "m"
+            if kind == "documents":
+                limit = settings.document_actions_per_minute
+                prefix = "a"
+            key = f"rl:{prefix}:{employee_id}:{window}"
             reset_at = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
         else:
             limit, ttl = settings.rate_limit_per_day, _DAY_TTL
@@ -75,6 +81,8 @@ class RateLimiter:
         should_notify = not allowed
         if should_notify and settings.rate_limit_notify_once:
             # Minute and day windows have different lengths, so their keys never collide.
+            if kind == "documents":
+                window = "a:" + window
             notice = f"rl:n:{employee_id}:{window}"
             should_notify = bool(await self._redis.set(notice, "1", nx=True, ex=ttl))
         return RateDecision(allowed, limit, reset_at, should_notify)

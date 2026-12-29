@@ -24,6 +24,7 @@ from lavian.bot.messages import (
     MSG_RATE_LIMITED,
     reply_fixed,
 )
+from lavian.bot.queue_limits import ENQUEUE_TIMEOUT_SECONDS
 from lavian.bot.sender import send_text, typing_loop
 from lavian.core.guards import RateDecision, UserBusy
 from lavian.core.injection import looks_like_injection
@@ -41,11 +42,6 @@ ORDER = 20
 # the lock's lifetime covers its slow acquisition and release.
 TURN_SHARE_OF_LOCK: Final = 10 / 12
 APOLOGY_SHARE_OF_LOCK: Final = 1 / 12
-# More than the publisher needs to give up on a new connection to a broker that does not answer,
-# about 4 seconds. If the broker stops answering on a pooled connection, it needs about 6: the
-# thread then goes on for a moment after this timeout, and its task may still be sent.
-ENQUEUE_TIMEOUT_SECONDS: Final = 5
-
 log = structlog.get_logger()
 
 # Who recognised that a message asks to forget what came before it. "model" means that the

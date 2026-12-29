@@ -13,6 +13,8 @@ from lavian.db.models import DocumentScope as DocumentScope
 from lavian.db.models import DocumentStatus as DocumentStatus
 from lavian.identity.types import Role, clean_text
 
+# Largest file Telegram gives to a bot.
+MAX_FILE_BYTES: Final = 20 * 1024 * 1024
 TITLE_LIMIT: Final = 128
 # Stored like any other name, so it does not follow the language of whoever reads it.
 UNNAMED_TITLE: Final = "Tài liệu"

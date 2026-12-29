@@ -10,6 +10,8 @@ from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, ContextTypes
 
 from lavian.bot.container import Container
+from lavian.bot.document_dialog import DialogStore
+from lavian.bot.document_keyboards import parse_dialog_callback
 from lavian.bot.messages import (
     MSG_BLOCKED,
     MSG_NOT_APPROVED,
@@ -21,7 +23,8 @@ from lavian.bot.messages import (
 from lavian.i18n.resolve import resolve_display_language
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
-from lavian.identity.types import EmployeeStatus, Principal, Role, language_code_or_none
+from lavian.identity.policy import PermissionPolicy
+from lavian.identity.types import EmployeeStatus, Permission, Principal, Role, language_code_or_none
 
 log = structlog.get_logger()
 
@@ -37,6 +40,15 @@ def command_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str | No
     if separator and bot.casefold() != context.bot.username.casefold():
         return None
     return name.casefold()
+
+
+def _document_action(update: Update, actor: Principal, enabled: bool) -> bool:
+    if not enabled or not PermissionPolicy.allows(actor, Permission.MANAGE_DOCUMENTS):
+        return False
+    if callback := update.callback_query:
+        return isinstance(callback.data, str) and callback.data.startswith(("doc:", "docs:"))
+    msg = update.message
+    return bool(msg and (msg.document or msg.photo or msg.voice or msg.video or msg.audio))
 
 
 class Gates:
@@ -84,6 +96,19 @@ class Gates:
             reject("missing_context")
         data.update(principal=actor, lang=lang, lang_source=source)
 
+        documents = _document_action(update, actor, self.services.settings.documents_enabled)
+        if (
+            callback
+            and isinstance(callback.data, str)
+            and actor.employee_id is not None
+            and self.services.settings.documents_enabled
+            and not documents
+            and (dialog := parse_dialog_callback(callback.data))
+        ):
+            # Inactive and throttled users never reach the handler. End even their open dialogs.
+            await DialogStore(self.services.redis, self.services.settings).cancel(
+                actor.employee_id, dialog[1]
+            )
         if actor.status != EmployeeStatus.ACTIVE or actor.employee_id is None:
             if callback:
                 log_rejection("inactive_callback")
@@ -107,9 +132,9 @@ class Gates:
                     )
                 raise ApplicationHandlerStop
         else:
-            await self._active(update, context, actor, lang, log_rejection)
+            await self._active(update, context, actor, lang, log_rejection, documents)
 
-        if update.message:
+        if update.message and not documents:
             if update.message.text is None:
                 log_rejection("unsupported")
                 await reply_fixed(update, context, MSG_UNSUPPORTED)
@@ -128,13 +153,16 @@ class Gates:
         actor: Principal,
         lang: Lang,
         log_rejection: Callable[[str], None],
+        documents: bool,
     ) -> None:
         callback = update.callback_query
         user = update.effective_user
         if actor.employee_id is None or user is None:
             log_rejection("missing_identity")
             raise ApplicationHandlerStop
-        decision = await self.services.rate_limiter.hit(actor.employee_id, "minute")
+        decision = await self.services.rate_limiter.hit(
+            actor.employee_id, "documents" if documents else "minute"
+        )
         if not decision.allowed:
             log_rejection("rate_limited")
             if callback:
