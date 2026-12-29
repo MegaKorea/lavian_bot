@@ -112,6 +112,8 @@ class Settings(LogSettings):
     # Reading an uploaded document. Only Linux has the memory limit, and Python needs a part of it.
     document_parse_timeout_seconds: PositiveInt = 240
     document_parse_memory_mb: int = Field(default=1024, ge=256)
+    # Inactivity limit for the scope selection dialog.
+    document_dialog_timeout_seconds: PositiveInt = 600
     # Everything the worker does with one document, from its download to the last write.
     document_process_timeout_seconds: PositiveInt = 600
 
