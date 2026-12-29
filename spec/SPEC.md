@@ -65,7 +65,7 @@ _Generated 2026-12-29 — do not edit between the markers._
 | [TASK-002-11](tasks/TASK-002-11.md) | Nghiệm thu end-to-end REQ-002 với model và Telegram giả (CI) | lavian-bot | M | TASK-002-08, TASK-002-10 | `pending` |
 | [TASK-002-12](tasks/TASK-002-12.md) | Bộ eval tài liệu: câu có đáp án, không có đáp án, ngoài quyền | lavian-bot | M | TASK-002-05, TASK-002-10 | `pending` |
 | [TASK-002-13](tasks/TASK-002-13.md) | Chạy thật: Docker, bot dev, model và embedding thật | lavian-bot | S | TASK-002-11, TASK-002-12 | `pending` |
-| [TASK-002-14](tasks/TASK-002-14.md) | Nhận file trong Telegram: gate, hạn mức riêng, các bước nạp | lavian-bot | M | TASK-002-07 | `pending` |
+| [TASK-002-14](tasks/TASK-002-14.md) | Nhận file trong Telegram: gate, hạn mức riêng, các bước nạp | lavian-bot | M | TASK-002-07 | `implemented` |
 | [TASK-002-15](tasks/TASK-002-15.md) | DocumentService: tạo, thay, đổi phạm vi, xoá, thử lại, nhật ký | lavian-bot | M | TASK-002-02 | `done` |
 | [TASK-002-16](tasks/TASK-002-16.md) | Bộ đọc PDF, DOCX, XLSX | lavian-bot | M | TASK-002-01, TASK-002-04 | `done` |
 | [TASK-002-17](tasks/TASK-002-17.md) | Dấu nguồn: đọc dấu, đánh số, dòng nguồn, khối đoạn văn | lavian-bot | S | TASK-002-02 | `done` |

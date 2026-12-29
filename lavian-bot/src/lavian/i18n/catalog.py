@@ -494,6 +494,46 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "Cancel",
         Lang.ID: "Batal",
     },
+    "documents.processing": {
+        Lang.VI: "Đang xử lý…",
+        Lang.EN: "Processing…",
+        Lang.ID: "Sedang diproses…",
+    },
+    "documents.waiting": {
+        Lang.VI: "Tài liệu cùng tên đang được xử lý. Vui lòng chờ.",
+        Lang.EN: "A file with this name is being processed. Please wait.",
+        Lang.ID: "Dokumen bernama sama sedang diproses. Mohon tunggu.",
+    },
+    "documents.cancelled": {
+        Lang.VI: "Đã huỷ.",
+        Lang.EN: "Cancelled.",
+        Lang.ID: "Dibatalkan.",
+    },
+    "documents.limit": {
+        Lang.VI: "Đã đủ {limit} tài liệu. Xoá bớt ở /docs rồi bấm lại.",
+        Lang.EN: "Limit of {limit} documents reached. Delete some in /docs and retry.",
+        Lang.ID: "Batas {limit} dokumen tercapai. Hapus beberapa di /docs lalu coba lagi.",
+    },
+    "documents.gone_upload": {
+        Lang.VI: "Bản cần thay không còn. Hãy gửi lại file.",
+        Lang.EN: "The original is gone. Resend the file.",
+        Lang.ID: "Versi lama sudah tidak ada. Kirim ulang file.",
+    },
+    "documents.pending_upload": {
+        Lang.VI: "Đã có bản thay đang xử lý. Hãy gửi lại file sau.",
+        Lang.EN: "A replacement is in progress. Resend the file later.",
+        Lang.ID: "Versi pengganti sedang diproses. Kirim ulang file nanti.",
+    },
+    "documents.retry_closed": {
+        Lang.VI: "Không thể thử lại. Hãy gửi lại file.",
+        Lang.EN: "Retry unavailable. Resend the file.",
+        Lang.ID: "Tidak dapat mencoba lagi. Kirim ulang file.",
+    },
+    "documents.already_ready": {
+        Lang.VI: "Tài liệu đã dùng được.",
+        Lang.EN: "The document is ready.",
+        Lang.ID: "Dokumen sudah siap.",
+    },
     "documents.btn_retry": {
         Lang.VI: "Thử lại",
         Lang.EN: "Try again",

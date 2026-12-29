@@ -21,10 +21,9 @@ from lavian.identity import repository as identity
 from lavian.identity.types import EmployeeStatus
 from lavian.knowledge.ingestion import IngestOutcome
 from lavian.knowledge.parsing.reader import Rejected
+from lavian.knowledge.types import MAX_FILE_BYTES as MAX_FILE_BYTES
 from lavian.knowledge.types import RejectReason
 
-# Also the largest file that Telegram gives to a bot.
-MAX_FILE_BYTES: Final = 20 * 1024 * 1024
 CONNECT_TIMEOUT_SECONDS: Final = 10
 # For each part of a file, not for all of it.
 READ_TIMEOUT_SECONDS: Final = 30
