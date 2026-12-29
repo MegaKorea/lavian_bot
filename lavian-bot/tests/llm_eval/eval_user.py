@@ -218,13 +218,15 @@ class EvalUser:
         )
         return items
 
-    async def say(self, text: str) -> str:
+    async def say(self, text: str, *, extract: bool = True) -> str:
         """Send a message through the chat handler, then run the extractions it asked for."""
         sent, queued = len(self.telegram.bot.texts), len(self.queue.calls)
         await self.telegram.dispatch(make_user(self.id, self.display.value), text)
         # Only an answer of the agent is stored, not an apology.
         messages = (await self.container.sessions.load(self.id)).messages
         check(bool(messages) and messages[-1].role == "assistant", "answered")
+        if not extract:
+            return "".join(self.telegram.bot.texts[sent:])
         for call in self.queue.calls[queued:]:
             check(await self._extractor.extract(*call) == "done", "extraction")
         return "".join(self.telegram.bot.texts[sent:])

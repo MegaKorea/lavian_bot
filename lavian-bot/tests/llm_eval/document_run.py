@@ -79,7 +79,7 @@ async def run_question(
 
     async def send(actor: EvalUser, text: str) -> str:
         async with asyncio.timeout(30):
-            return await actor.say(text)
+            return await actor.say(text, extract=False)
 
     try:
         if case.previous:
