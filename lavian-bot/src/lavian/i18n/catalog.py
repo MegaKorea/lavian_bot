@@ -419,6 +419,81 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "{title} (uploaded {date:%d %b %Y}, copy {number})",
         Lang.ID: "{title} (diunggah {date:%d/%m/%Y}, salinan {number})",
     },
+    "documents.same_name": {
+        Lang.VI: "Đã có tài liệu “{title}”. Thay bản nào hay thêm mới?",
+        Lang.EN: "“{title}” already exists. Replace a copy or add a new one?",
+        Lang.ID: "“{title}” sudah ada. Salinan mana yang ingin diganti, atau tambahkan yang baru?",
+    },
+    "documents.scope": {
+        Lang.VI: "Ai được xem “{title}”?",
+        Lang.EN: "Who can read “{title}”?",
+        Lang.ID: "Siapa yang boleh membaca “{title}”?",
+    },
+    "documents.pick_departments": {
+        Lang.VI: "Chọn một hoặc nhiều bộ phận được xem “{title}”.",
+        Lang.EN: "Select one or more departments for “{title}”.",
+        Lang.ID: "Pilih satu atau beberapa departemen untuk “{title}”.",
+    },
+    "documents.pick_roles": {
+        Lang.VI: "Chọn một hoặc nhiều vai trò được xem “{title}”.",
+        Lang.EN: "Select one or more roles for “{title}”.",
+        Lang.ID: "Pilih satu atau beberapa peran untuk “{title}”.",
+    },
+    "documents.confirm": {
+        Lang.VI: "Nạp “{title}” cho {scope}? Nội dung sẽ được gửi tới nhà cung cấp AI.",
+        Lang.EN: "Upload “{title}” for {scope}? The content will be sent to the AI provider.",
+        Lang.ID: "Unggah “{title}” untuk {scope}? Isinya akan dikirim ke penyedia AI.",
+    },
+    "documents.confirm_change": {
+        Lang.VI: "Đổi quyền xem “{title}” thành {scope}?",
+        Lang.EN: "Change access to “{title}” to {scope}?",
+        Lang.ID: "Ubah akses “{title}” menjadi {scope}?",
+    },
+    "documents.expired": {
+        Lang.VI: "Đã hết hạn. Hãy gửi lại file hoặc mở lại /docs.",
+        Lang.EN: "This session expired. Resend the file or reopen /docs.",
+        Lang.ID: "Sesi berakhir. Kirim ulang file atau buka kembali /docs.",
+    },
+    "documents.btn_replace": {
+        Lang.VI: "Thay #{number} · {day} · {scope}",
+        Lang.EN: "Replace #{number} · {day} · {scope}",
+        Lang.ID: "Ganti #{number} · {day} · {scope}",
+    },
+    "documents.btn_add": {
+        Lang.VI: "Thêm mới",
+        Lang.EN: "Add new",
+        Lang.ID: "Tambah baru",
+    },
+    "documents.scope_departments": {
+        Lang.VI: "Theo bộ phận",
+        Lang.EN: "By department",
+        Lang.ID: "Berdasarkan departemen",
+    },
+    "documents.scope_roles": {
+        Lang.VI: "Theo vai trò",
+        Lang.EN: "By role",
+        Lang.ID: "Berdasarkan peran",
+    },
+    "documents.btn_done": {
+        Lang.VI: "Xong",
+        Lang.EN: "Done",
+        Lang.ID: "Selesai",
+    },
+    "documents.btn_upload": {
+        Lang.VI: "Nạp",
+        Lang.EN: "Upload",
+        Lang.ID: "Unggah",
+    },
+    "documents.btn_save": {
+        Lang.VI: "Lưu",
+        Lang.EN: "Save",
+        Lang.ID: "Simpan",
+    },
+    "documents.btn_cancel": {
+        Lang.VI: "Huỷ",
+        Lang.EN: "Cancel",
+        Lang.ID: "Batal",
+    },
     "documents.btn_retry": {
         Lang.VI: "Thử lại",
         Lang.EN: "Try again",
