@@ -95,7 +95,7 @@ async def test_ac5_processing_waits(chat, fake_redis):
     assert not await fake_redis.keys("doc:*")
 
 
-async def test_ten_files_separate_and_sixty_actions_only_one_notice(chat, fake_redis):
+async def test_ten_files_separate_and_sixty_actions_only_one_notice(chat, fake_redis, frozen_clock):
     await asyncio.gather(*(chat.upload(f"Guide-{i}.md") for i in range(10)))
     assert len(await fake_redis.keys("doc:*")) == 10
     assert all(any(f"Guide-{i}" in text for text in chat.bot.texts) for i in range(10))
