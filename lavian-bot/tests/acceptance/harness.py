@@ -4,6 +4,7 @@ Only Telegram, the model and the Celery queue are replaced: updates go through t
 handlers, and data through PostgreSQL and Redis.
 """
 
+import json
 import secrets
 import string
 from collections.abc import Callable, Iterable
@@ -20,16 +21,23 @@ from telegram import InlineKeyboardMarkup, Message, Update, User
 from telegram.error import BadRequest
 
 from lavian.agent.runner import AgentRunner
+from lavian.agent.tools.search_documents import SEARCH_COMPANY_DOCUMENTS
 from lavian.bot.app import build_application
 from lavian.bot.container import build_container
 from lavian.core.config import Settings
-from lavian.db.engine import DatabaseSettings, create_engine
+from lavian.db.engine import DatabaseSettings, create_engine, create_session_factory
 from lavian.db.models import Base
 from lavian.i18n.types import Lang
 from lavian.identity.types import Principal, Role
+from lavian.knowledge.ingestion import DocumentIngestor, IngestOutcome
+from lavian.knowledge.queue import InMemoryIngestionQueue
+from lavian.knowledge.search import DocumentSearch
+from lavian.llm.embeddings import FakeEmbeddingGateway
 from lavian.llm.fake import FakeLLMGateway, LLMCall
+from lavian.llm.types import LLMResult, ToolCall
 from lavian.memory.long_term.enqueue import InMemoryExtractionQueue
 from lavian.memory.long_term.extraction import ExtractOutcome, MemoryExtractor
+from lavian.worker.telegram_files import DocumentReporter
 from tests.bot.fakes import RecordingBot, TelegramHarness
 from tests.conftest import FrozenClock, LogCapture
 
@@ -146,6 +154,16 @@ class AcceptanceBot(RecordingBot):
         raise BadRequest("Message to edit not found")
 
 
+class TelegramFiles:
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.downloads: list[str] = []
+
+    async def fetch(self, file_id: str) -> bytes:
+        self.downloads.append(file_id)
+        return self.files[file_id]
+
+
 class AcceptanceHarness(TelegramHarness):
     """One bot with its admin. Time stands still until `advance` is called.
 
@@ -176,6 +194,9 @@ class AcceptanceHarness(TelegramHarness):
                 "admin_telegram_ids": [self.admin.id],
             }
         )
+        self.files = TelegramFiles()
+        self.ingestion_queue = InMemoryIngestionQueue()
+        self.embedding = FakeEmbeddingGateway()
         self.llm = FakeLLMGateway(self._default_reply)
         self.queue = InMemoryExtractionQueue()
         self.bot = AcceptanceBot(self.ids)
@@ -215,7 +236,18 @@ class AcceptanceHarness(TelegramHarness):
         """Do what the bot process does at start-up."""
         services = self.container = build_container(self.settings, redis=self._open_redis())
         self.identity = services.identity
-        services.agent_runner = AgentRunner(self.llm, services.memory, self.settings)
+        search = None
+        if self.settings.documents_enabled:
+            sessions = create_session_factory(services.engine)
+            services.ingestion_queue = self.ingestion_queue
+            self.ingestor = DocumentIngestor(
+                sessions, self.files, self.embedding, self.ingestion_queue, self.settings
+            )
+            self.reporter = DocumentReporter(self.bot, sessions)
+            search = DocumentSearch(self.embedding, sessions, self.settings)
+        services.agent_runner = AgentRunner(
+            self.llm, services.memory, self.settings, documents=search
+        )
         services.extraction_queue = self.queue
         self.extractor = MemoryExtractor(
             self.llm, services.memory, services.snapshots, services.memory_lock
@@ -287,6 +319,7 @@ class AcceptanceHarness(TelegramHarness):
         message = message or self.last_message(user)
         raw = self.update(user, kind="callback").to_dict()
         raw["callback_query"]["data"] = data
+        raw["callback_query"]["message"]["text"] = message.text
         raw["callback_query"]["message"]["message_id"] = message.message_id
         await self.app.process_update(Update.de_json(raw, self.bot))
         return self.replies(user, before)
@@ -301,6 +334,80 @@ class AcceptanceHarness(TelegramHarness):
         """Let time pass, for `clock.now()` and for what this test stored in Redis."""
         self.clock.advance(delta)
         await self.redis_keys.advance(delta)
+
+    async def send_file(self, user: User, name: str, data: bytes) -> BotMessage:
+        file_id = new_marker()
+        self.files.files[file_id] = data
+        self.markers.extend([name, name.rpartition(".")[0], file_id])
+        update = self.message(
+            user,
+            {
+                "document": dict(
+                    file_name=name, file_size=len(data), file_id=file_id, file_unique_id=file_id
+                )
+            },
+        )
+        await self.app.process_update(update)
+        return self.last_message(user)
+
+    async def click(self, prefix: str, *, suffix: str = "") -> BotMessage:
+        message = self.last_message(self.admin)
+        matches = [
+            data
+            for data in message.buttons.values()
+            if (data.startswith(prefix) if prefix.endswith(":") else data == prefix)
+            and data.endswith(suffix)
+        ]
+        assert len(matches) == 1, (prefix, suffix, message.buttons)
+        await self.press(self.admin, matches[0])
+        return self.last_message(self.admin)
+
+    async def choose_scope(self, kind: str, choice: str = "") -> None:
+        await self.click("doc:scope:", suffix=":" + kind)
+        if choice:
+            message = self.last_message(self.admin)
+            await self.press(self.admin, message.buttons[choice])
+            await self.click("doc:done:")
+        await self.click("doc:ok:")
+
+    async def queue_file(
+        self, title: str, content: str, *, department: str = "", replace_id: int | None = None
+    ) -> int:
+        self.markers.append(content)
+        message = await self.send_file(self.admin, title + ".txt", content.encode())
+        if replace_id is not None:
+            await self.click("doc:replace:", suffix=f":{replace_id}")
+        elif any(data.startswith("doc:add:") for data in message.buttons.values()):
+            await self.click("doc:add:")
+        await self.choose_scope("departments" if department else "company", department)
+        return self.ingestion_queue.calls[-1]
+
+    async def process_file(self) -> IngestOutcome | None:
+        number = self.ingestion_queue.calls.pop(0)
+        result = await self.ingestor.ingest(number)
+        if result:
+            await self.reporter.send(result)
+        return result
+
+    async def publish(self, title: str, content: str, **options: Any) -> int:
+        number = await self.queue_file(title, content, **options)
+        result = await self.process_file()
+        assert result and not result.failure and result.document_id == number
+        return number
+
+    async def remove_document(self, number: int) -> None:
+        await self.say(self.admin, "/docs")
+        await self.click(f"docs:open:{number}")
+        await self.click(f"docs:del:{number}")
+        await self.click(f"docs:delok:{number}")
+
+    def search_reply(self, query: str, answer: str | LLMResult) -> None:
+        self.markers.append(query)
+        call = ToolCall(
+            "search", SEARCH_COMPANY_DOCUMENTS, json.dumps({"queries": [query]}, ensure_ascii=False)
+        )
+        self.llm.add(LLMResult("", (call,)))
+        self.llm.add(answer)
 
     # Model
 

@@ -55,3 +55,13 @@ async def harness(
 def active_employee(harness: AcceptanceHarness) -> Callable[..., Awaitable[User]]:
     """Creates an active employee; see `AcceptanceHarness.active_employee`."""
     return harness.active_employee
+
+
+@pytest.fixture
+async def library(harness: AcceptanceHarness) -> AcceptanceHarness:
+    """Enable document handling only in REQ-002 scenarios."""
+    harness.settings = harness.settings.model_copy(
+        update={"embedding_model": harness.embedding.model}
+    )
+    await harness.restart()
+    return harness
