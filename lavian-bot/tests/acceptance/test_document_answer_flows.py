@@ -20,6 +20,7 @@ NO_RESULT = t("documents.not_found", Lang.VI)
 
 
 async def ask(bot, user, answer=ANSWER, question=QUESTION, query=None):
+    bot.markers.append(question)
     bot.search_reply(query or "nghỉ phép " + new_marker(), answer)
     [reply] = await bot.say(user, question)
     return reply
