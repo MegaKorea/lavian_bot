@@ -1,0 +1,37 @@
+# Đèn lồng
+| Bảng giá bán lẻ đèn lồng Rồng Giấy, áp dụng từ 20/02/2026 |
+| Mã hàng | Tên hàng | Kích thước | Giá bán (đồng) | Đặt tối thiểu |
+| RG-DL-101 | Đèn hoa sen hồng | 30 cm | 185000 | 1 |
+| RG-DL-102 | Đèn hoa sen vàng | 40 cm | 245000 | 1 |
+| RG-DL-103 | Đèn hoa sen trắng thả nước | 20 cm | 65000 | 10 |
+| RG-DL-110 | Đèn cá chép nhỏ | 45 cm | 320000 | 1 |
+| RG-DL-111 | Đèn cá chép lớn | 70 cm | 565000 | 1 |
+| RG-DL-120 | Đèn ông sao | 35 cm | 95000 | 5 |
+| RG-DL-121 | Đèn ông sao có bóng LED | 35 cm | 148000 | 5 |
+| RG-DL-125 | Đèn ông sao khổ lớn treo sảnh | 120 cm | 980000 | 1 |
+| RG-DL-140 | Đèn lụa tròn | 30 cm | 275000 | 2 |
+| RG-DL-141 | Đèn lụa bầu dục | 40 cm | 340000 | 2 |
+# Diều
+| Bảng giá bán lẻ diều Rồng Giấy, áp dụng từ 20/02/2026 |
+| Mã hàng | Tên hàng | Kích thước | Giá bán (đồng) | Đặt tối thiểu |
+| RG-DI-201 | Diều én một dây | 120 cm | 210000 | 1 |
+| RG-DI-202 | Diều én hai dây | 140 cm | 285000 | 1 |
+| RG-DI-205 | Diều bướm cho trẻ em | 80 cm | 115000 | 3 |
+| RG-DI-210 | Diều rồng 3 m | 3 m | 1250000 | 1 |
+| RG-DI-211 | Diều rồng 5 m | 5 m | 2150000 | 1 |
+| RG-DI-212 | Diều rồng 8 m | 8 m | 4700000 | 1 |
+| RG-DI-220 | Diều sáo | 160 cm | 890000 | 1 |
+# Phụ kiện
+| Mã hàng | Tên hàng | Giá bán (đồng) | Ghi chú |
+| RG-PK-301 | Cuộn dây diều 100 m | 45000 | Tải 10 kg |
+| RG-PK-302 | Cuộn dây diều 200 m | 78000 | Tải 15 kg |
+| RG-PK-310 | Bóng LED pin cúc áo | 12000 | Sáng 20 giờ |
+| RG-PK-311 | Bóng LED sạc | 39000 | Sáng 9 giờ mỗi lần sạc |
+| RG-PK-320 | Giấy dó vá đèn, 10 tờ | 35000 | Khổ 60 x 80 cm |
+| RG-PK-330 | Túi vải đựng diều | 52000 | Vừa diều tới 160 cm |
+# Phí giao hàng
+| Khu vực | Phí giao (đồng) | Miễn phí cho đơn từ (đồng) | Thời gian giao |
+| Nội thành Vịnh Mây | 30000 | 500000 | Trong ngày |
+| Ngoại thành Vịnh Mây | 55000 | 1000000 | 2 ngày |
+| Tỉnh khác | 90000 | 2000000 | 3 đến 5 ngày |
+| Hàng cồng kềnh trên 150 cm, mọi khu vực | 160000 | Không áp dụng | 4 đến 7 ngày |

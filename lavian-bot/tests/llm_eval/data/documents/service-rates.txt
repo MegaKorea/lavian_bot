@@ -1,0 +1,20 @@
+# Repairs
+| Repair rates of the Cloud Bay workshop, valid from 2 March 2026 |
+| Code | Service | Price (VND) | Working days |
+| RP-01 | New cover for a paper lantern | 60000 | 2 |
+| RP-02 | New cover for a silk lantern | 150000 | 4 |
+| RP-03 | New tassel for any lantern | 25000 | 1 |
+| RP-05 | Replace an LED module | 85000 | 1 |
+| RP-07 | Repair the frame of a swallow kite | 120000 | 3 |
+| RP-08 | Repair the frame of a flute kite | 210000 | 5 |
+| RP-09 | Repair the frame of a dragon kite | 380000 | 6 |
+| RP-12 | Express service, on top of the price | 100000 | 1 |
+# Rentals
+| Rental rates for events, valid from 2 March 2026 |
+| Code | Item | Price per day (VND) | Deposit (VND) | Longest rental in days |
+| RT-11 | Set of 20 paper lanterns | 400000 | 1000000 | 7 |
+| RT-12 | Set of 50 paper lanterns | 900000 | 2500000 | 7 |
+| RT-15 | Set of 10 silk lanterns | 550000 | 1800000 | 5 |
+| RT-20 | Dragon kite 5 m | 650000 | 2000000 | 3 |
+| RT-21 | Dragon kite 8 m with crew | 1700000 | 3500000 | 1 |
+| RT-30 | Lantern stand | 70000 | 150000 | 14 |
