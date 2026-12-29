@@ -300,6 +300,11 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.EN: "Start a new conversation",
         Lang.ID: "Mulai percakapan baru",
     },
+    "cmd.docs.desc": {
+        Lang.VI: "Xem tài liệu công ty",
+        Lang.EN: "View company documents",
+        Lang.ID: "Lihat dokumen perusahaan",
+    },
     "cmd.memory.desc": {
         Lang.VI: "Xem và xoá những điều đã ghi nhớ",
         Lang.EN: "View and delete remembered items",
@@ -533,6 +538,81 @@ CATALOG: dict[str, dict[Lang, str]] = {
         Lang.VI: "Tài liệu đã dùng được.",
         Lang.EN: "The document is ready.",
         Lang.ID: "Dokumen sudah siap.",
+    },
+    "documents.empty": {
+        Lang.VI: "Chưa có tài liệu để xem.",
+        Lang.EN: "No documents to view yet.",
+        Lang.ID: "Belum ada dokumen untuk dilihat.",
+    },
+    "documents.status_ready": {
+        Lang.VI: "Dùng được",
+        Lang.EN: "Ready",
+        Lang.ID: "Siap",
+    },
+    "documents.status_processing": {
+        Lang.VI: "Đang xử lý",
+        Lang.EN: "Processing",
+        Lang.ID: "Diproses",
+    },
+    "documents.status_failed": {
+        Lang.VI: "Lỗi",
+        Lang.EN: "Failed",
+        Lang.ID: "Gagal",
+    },
+    "documents.replaces": {
+        Lang.VI: "Thay #{number}",
+        Lang.EN: "Replaces #{number}",
+        Lang.ID: "Menggantikan #{number}",
+    },
+    "documents.departments_count": {
+        Lang.VI: "{count} bộ phận",
+        Lang.EN: "{count} departments",
+        Lang.ID: "{count} departemen",
+    },
+    "documents.btn_scope": {
+        Lang.VI: "Đổi phạm vi",
+        Lang.EN: "Change access",
+        Lang.ID: "Ubah akses",
+    },
+    "documents.scope_saved": {
+        Lang.VI: "Đã đổi phạm vi xem.",
+        Lang.EN: "Access updated.",
+        Lang.ID: "Akses diperbarui.",
+    },
+    "documents.gone": {
+        Lang.VI: "Tài liệu không còn, có thể vừa được thay. Hãy mở lại /docs.",
+        Lang.EN: "Document gone or replaced. Reopen /docs.",
+        Lang.ID: "Dokumen sudah dihapus atau diganti. Buka kembali /docs.",
+    },
+    "documents.ask_delete": {
+        Lang.VI: "Xoá #{number} · {title}?",
+        Lang.EN: "Delete #{number} · {title}?",
+        Lang.ID: "Hapus #{number} · {title}?",
+    },
+    "documents.also_delete": {
+        Lang.VI: "Bản thay đang chờ cũng sẽ bị xoá.",
+        Lang.EN: "The pending replacement will also be deleted.",
+        Lang.ID: "Versi pengganti yang tertunda juga akan dihapus.",
+    },
+    "documents.deleted": {
+        Lang.VI: "Đã xoá tài liệu.",
+        Lang.EN: "Document deleted.",
+        Lang.ID: "Dokumen dihapus.",
+    },
+    "documents.also_deleted": {
+        Lang.VI: "Đã xoá cả bản thay đang chờ.",
+        Lang.EN: "The pending replacement was also deleted.",
+        Lang.ID: "Versi pengganti yang tertunda juga dihapus.",
+    },
+    "documents.remove_message": {
+        Lang.VI: "Hãy tự xoá tin nhắn chứa file trong cuộc trò chuyện.",
+        Lang.EN: "Please delete the message containing the file from the chat.",
+        Lang.ID: "Hapus juga pesan berisi file dari percakapan.",
+    },
+    "documents.btn_back": {
+        Lang.VI: "Quay lại",
+        Lang.EN: "Back",
+        Lang.ID: "Kembali",
     },
     "documents.btn_retry": {
         Lang.VI: "Thử lại",

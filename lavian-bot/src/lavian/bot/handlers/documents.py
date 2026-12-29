@@ -178,6 +178,16 @@ class DocumentHandlers:
             await self.render(request, dialog, token, departments)
 
     async def confirm(self, request: DocumentRequest, token: str, dialog: Dialog) -> None:
+        if dialog.document_id is not None and dialog.scope:
+            try:
+                await self.services.documents.set_scope(
+                    request.actor, dialog.document_id, dialog.scope
+                )
+            except DocumentGone:
+                await request.show(t("documents.gone", request.lang))
+            else:
+                await request.show(t("documents.scope_saved", request.lang))
+            return
         assert dialog.upload and dialog.scope
         new = NewDocument(
             dialog.title, dialog.upload.file_format, dialog.scope, dialog.upload.file_id

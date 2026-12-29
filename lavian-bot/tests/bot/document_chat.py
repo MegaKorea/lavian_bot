@@ -60,6 +60,8 @@ class UploadChat(TelegramHarness):
     async def press(self, data):
         raw = self.update(self.user, kind="callback").to_dict()
         raw["callback_query"]["data"] = data
+        if self.bot.texts:
+            raw["callback_query"]["message"]["text"] = self.bot.texts[-1]
         await self.app.process_update(Update.de_json(raw, self.bot))
 
     async def confirm_button(self):
