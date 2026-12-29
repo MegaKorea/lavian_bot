@@ -5,6 +5,7 @@ from typing import Final
 from zoneinfo import ZoneInfo
 
 from telegram import Message, Update
+from telegram.constants import MessageLimit
 from telegram.ext import CallbackQueryHandler, ContextTypes
 
 from lavian.agent.citations import label_text
@@ -30,6 +31,7 @@ from lavian.knowledge.types import Document, ReplacementChanged
 ORDER = 16
 ADMIN_PAGE: Final = 10
 EMPLOYEE_PAGE: Final = 20
+SHORT_DEPARTMENT_UNITS: Final = 32
 
 
 def describe(
@@ -50,6 +52,11 @@ def describe(
     ]
     if doc.replaces_id:
         parts.append(t("documents.replaces", lang, number=doc.replaces_id))
+    if brief and count == 1:
+        # Keep all ten buttons on one message, even for names with surrogate pairs.
+        budget = MessageLimit.MAX_TEXT_LENGTH // ADMIN_PAGE - 1
+        if len(split_message(" · ".join(parts), budget)) > 1:
+            parts[2] = split_message(scope, SHORT_DEPARTMENT_UNITS)[0] + "…"
     return " · ".join(parts)
 
 

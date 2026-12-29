@@ -179,3 +179,27 @@ async def test_ac6_replacement_arrives_while_waiting_for_lock(chat):
     assert t("documents.also_delete", Lang.VI) in chat.bot.texts[-1]
     assert "docs:delok:1" in buttons(chat)
     service.delete.assert_awaited_once_with(ADMIN, 1, expected_pending=False)
+
+
+@pytest.mark.parametrize("lang", Lang)
+async def test_ac6_supplementary_characters_keep_ten_buttons_together(chat, lang):
+    title = "𠀀" * 128
+    department = "𠀀" * 100
+    chat.identity.get_principal.return_value = replace(ADMIN, preferred_language=lang)
+    chat.identity.list_departments.return_value = [(1, department)]
+    docs = [
+        replace(
+            document(2**63 - i),
+            title=title,
+            scope=Scope(DocumentScope.DEPARTMENTS, (1,)),
+            replaces_id=2**62,
+        )
+        for i in range(1, 11)
+    ]
+    chat.container.documents.list_all.return_value = (docs, 10)
+    await chat.dispatch(USER, "/docs")
+    assert len(chat.bot.texts) == 1 and len(buttons(chat)) == 10
+    assert chat.bot.texts[0].count(title) == 10
+    chat.container.documents.get.return_value = docs[0]
+    await chat.press(buttons(chat)[0])
+    assert department in chat.bot.texts[-1]
