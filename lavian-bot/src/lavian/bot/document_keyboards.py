@@ -4,7 +4,7 @@ The data comes back from the client, so it proves nothing: rights are checked by
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
@@ -18,6 +18,7 @@ from lavian.knowledge.types import DocumentScope
 
 if TYPE_CHECKING:
     from lavian.bot.document_dialog import Dialog
+    from lavian.knowledge.types import Document
 
 
 class Action(StrEnum):
@@ -33,10 +34,18 @@ class Action(StrEnum):
 
 class DocumentAction(StrEnum):
     RETRY = "docs:retry"
+    PAGE = "docs:page"
+    OPEN = "docs:open"
+    SCOPE = "docs:scope"
+    DELETE = "docs:del"
+    CONFIRM_DELETE = "docs:delok"
 
 
 _DOCUMENT_ID = r":([1-9][0-9]{0,18})"
-_ARGUMENTS: Final = {DocumentAction.RETRY: _DOCUMENT_ID}
+_ARGUMENTS: Final = {
+    action: r":([1-9][0-9]{0,3})" if action == DocumentAction.PAGE else _DOCUMENT_ID
+    for action in DocumentAction
+}
 _PATTERNS: Final = {
     action: re.compile(action.value + argument) for action, argument in _ARGUMENTS.items()
 }
@@ -135,4 +144,55 @@ def dialog_keyboard(
         key = "btn_save" if dialog.document_id else "btn_upload"
         rows.append([button(t(f"documents.{key}", lang), Action.OK)])
     rows.append([button(t("documents.btn_cancel", lang), Action.NO)])
+    return InlineKeyboardMarkup(rows)
+
+
+def list_keyboard(
+    ids: Sequence[int], page: int, pages: int, lang: Lang
+) -> InlineKeyboardMarkup | None:
+    buttons = [
+        InlineKeyboardButton(f"#{number}", callback_data=f"{DocumentAction.OPEN}:{number}")
+        for number in ids
+    ]
+    rows = [buttons[i : i + 5] for i in range(0, len(buttons), 5)]
+    nav = [
+        InlineKeyboardButton(t(key, lang), callback_data=f"{DocumentAction.PAGE}:{number}")
+        for key, number in (("memory.btn_prev", page - 1), ("memory.btn_next", page + 1))
+        if 1 <= number <= pages
+    ]
+    if nav:
+        rows.append(nav)
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
+def detail_keyboard(
+    document: "Document", lang: Lang, *, deleting: bool = False
+) -> InlineKeyboardMarkup:
+    def button(key: str, action: DocumentAction) -> InlineKeyboardButton:
+        return InlineKeyboardButton(t(key, lang), callback_data=f"{action}:{document.id}")
+
+    if deleting:
+        return InlineKeyboardMarkup(
+            [
+                [
+                    button("memory.btn_delete", DocumentAction.CONFIRM_DELETE),
+                    button("documents.btn_cancel", DocumentAction.OPEN),
+                ]
+            ]
+        )
+    rows = [
+        [
+            button("documents.btn_scope", DocumentAction.SCOPE),
+            button("memory.btn_delete", DocumentAction.DELETE),
+        ]
+    ]
+    if document.can_retry:
+        rows.append([button("documents.btn_retry", DocumentAction.RETRY)])
+    rows.append(
+        [
+            InlineKeyboardButton(
+                t("documents.btn_back", lang), callback_data=f"{DocumentAction.PAGE}:1"
+            )
+        ]
+    )
     return InlineKeyboardMarkup(rows)

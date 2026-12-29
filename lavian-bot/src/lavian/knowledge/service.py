@@ -25,6 +25,7 @@ from lavian.knowledge.types import (
     DocumentStatus,
     NewDocument,
     RejectReason,
+    ReplacementChanged,
     ReplacementPending,
     Scope,
 )
@@ -163,7 +164,9 @@ class DocumentService:
             _logger(actor, row).info("documents.scope_changed")
         return _to_document(document, has_replacement=replacement is not None)
 
-    async def delete(self, actor: Principal, document_id: int) -> Deletion | None:
+    async def delete(
+        self, actor: Principal, document_id: int, *, expected_pending: bool | None = None
+    ) -> Deletion | None:
         """Delete the document, its passages and its replacement.
 
         None if it is not there any more: somebody deleted it, or it has just been replaced.
@@ -173,6 +176,9 @@ class DocumentService:
             await _require_admin(session, actor)
             if document is None:
                 return None
+            # A replacement may have arrived while the confirmation was on screen.
+            if expected_pending is not None and expected_pending != (replacement is not None):
+                raise ReplacementChanged
             await repo.delete_document(session, document_id)
         for row in filter(None, (document, replacement)):
             _logger(actor, row).info("documents.deleted")

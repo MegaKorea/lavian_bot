@@ -666,3 +666,18 @@ class TestTwoTransactionsAtOnce:
             await records.change_employee(admin, role=Role.MANAGER)
         assert task.result() is PermissionDenied
         assert await records.documents() == before
+
+
+async def test_ac6_delete_rechecks_pending_under_lock(service, records, admin):
+    from lavian.knowledge.types import ReplacementChanged
+
+    old = await records.add_document(admin)
+    other = await records.add_employee()
+    replacement = await service.create(other, upload(), replaces=old)
+    with pytest.raises(ReplacementChanged):
+        await service.delete(admin, old, expected_pending=False)
+    assert set(await records.documents()) == {old, replacement.id}
+    assert await service.delete(admin, old, expected_pending=True) == Deletion(
+        replacement_deleted=True
+    )
+    assert not await records.documents()

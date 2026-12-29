@@ -99,6 +99,10 @@ class DocumentGone(Exception):  # noqa: N818
     """The document was deleted or replaced in the meantime, or is not in use."""
 
 
+class ReplacementChanged(Exception):  # noqa: N818
+    """The confirmation no longer describes everything that would be deleted."""
+
+
 class ReplacementPending(Exception):  # noqa: N818
     """The document already has a replacement that is being processed."""
 
