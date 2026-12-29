@@ -1,8 +1,8 @@
-# Bàn giao · 28/12/2026
+# Bàn giao · 29/12/2026
 
-[Nhật ký ngày](journal/2026/12/28/README.md) · [Kiểm tra thật](journal/2026/12/24/06-req001-validation.md) · [Phiên gần nhất](journal/2026/12/28/01-req-002-code.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
+[Nhật ký ngày](journal/2026/12/29/README.md) · [Phiên gần nhất](journal/2026/12/29/01-task-002-07.md) · [REQ-001](requirements/REQ-001.md) · [REQ-002](requirements/REQ-002.md)
 
-**REQ-002: 11/17 task xong**, các phần đọc, nạp, tìm, trả lời và worker đã có; dừng theo yêu cầu người dùng ngày 28/12. Tính năng mặc định tắt.
+**REQ-002 đạt 12/17 task**. [PR #34](https://github.com/MegaKorea/lavian_bot/pull/34) đã qua review và kiểm thử tại máy. Chỉ merge khi CI đạt ở commit cuối.
 
 **REQ-001 chưa nghiệm thu.** 30/31 task hoàn thành. Chỉ TASK-001-23 còn ở trạng thái `reviewed`.
 
@@ -21,7 +21,7 @@
 **Việc tiếp theo**
 
 1. TASK-001-31 đã merge, nhưng chưa có ghi nhận review cho phần sửa sau lần duyệt ([phiên 09](journal/2026/12/24/09-pull-request-31.md)). Review phần đó, rồi chạy lại bộ injection trên prompt cuối, người đọc xác nhận AC-28.
-2. [REQ-002](requirements/REQ-002.md) (hỏi đáp tài liệu công ty): làm TASK-002-07, rồi 14, 08, 11. TASK-002-12 viết dở ở worktree `task-002-12`, commit `5630a09`, chưa đẩy lên. TASK-002-13 cần dịch vụ thật và tốn phí, hỏi người dùng trước. Người dùng cho phép các task của REQ-002 tự commit, mở PR và merge khi review và CI đạt. Kiểm [PR #33](https://github.com/MegaKorea/lavian_bot/pull/33) (TASK-002-06) đã merge chưa trước khi bắt đầu.
+2. [REQ-002](requirements/REQ-002.md) tiếp tục với TASK-002-14 → 08 → 11. Giữ worktree task-002-12 có phần dở ở 5630a09. Hỏi trước khi chạy thật task 13.
 3. Worktree `task-002-01` giữ `.venv` dùng để chạy test cho các worktree khác. Các worktree còn lại, trừ `task-002-12`, không còn việc dở.
 
 **Chờ người dùng quyết** — ADR-001 tới ADR-014 vẫn ở trạng thái `proposed`.

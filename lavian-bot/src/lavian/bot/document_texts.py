@@ -1,13 +1,16 @@
 """Texts about company documents that are put together from several messages of the catalog."""
 
 from collections.abc import Mapping, Sequence
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from lavian.i18n.translate import t
 from lavian.i18n.types import Lang
 from lavian.identity.types import Role
 from lavian.knowledge.ingestion import IngestOutcome
 from lavian.knowledge.types import DocumentFormat, DocumentScope, RejectReason, Scope
+
+if TYPE_CHECKING:
+    from lavian.bot.document_dialog import Dialog
 
 # What `unit_count` counts. Text files have nothing to count (B2).
 _UNITS: Final = {
@@ -61,3 +64,23 @@ def _page_ranges(pages: Sequence[int]) -> str:
         else:
             ranges.append((page, page))
     return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
+
+
+def dialog_text(dialog: "Dialog", departments: Mapping[int, str], lang: Lang) -> str:
+    from lavian.bot.document_dialog import Step
+
+    if dialog.step == Step.CONFIRM:
+        assert dialog.scope
+        key = "confirm_change" if dialog.document_id else "confirm"
+        return t(
+            f"documents.{key}",
+            lang,
+            title=dialog.title,
+            scope=scope_text(dialog.scope, departments, lang),
+        )
+    if dialog.step == Step.PICK:
+        assert dialog.scope
+        key = f"pick_{dialog.scope.kind}"
+    else:
+        key = dialog.step.value
+    return t(f"documents.{key}", lang, title=dialog.title)
