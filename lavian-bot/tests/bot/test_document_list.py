@@ -11,6 +11,7 @@ from lavian.knowledge.types import (
     DocumentLimitReached,
     DocumentScope,
     DocumentStatus,
+    ReplacementChanged,
     Scope,
     VisibleDocument,
 )
@@ -63,7 +64,7 @@ async def test_ac6_delete_needs_confirmation(chat, pending):
     assert ("bản thay" in chat.bot.texts[-1].lower()) == pending
     service.delete.assert_not_called()
     await chat.press("docs:delok:1")
-    service.delete.assert_awaited_once_with(ADMIN, 1)
+    service.delete.assert_awaited_once_with(ADMIN, 1, expected_pending=pending)
     assert ("bản thay" in chat.bot.texts[-1].lower()) == pending
     assert t("documents.remove_message", Lang.VI) in chat.bot.texts[-1]
 
@@ -167,3 +168,14 @@ async def test_docs_disabled(adapter):
     assert t("unknown_command", Lang.VI) in adapter.bot.texts[-1]
     await adapter.dispatch(USER, "/help")
     assert "/docs" not in adapter.bot.texts[-1]
+
+
+async def test_ac6_replacement_arrives_while_waiting_for_lock(chat):
+    service = chat.container.documents
+    await chat.press("docs:del:1")
+    service.get.side_effect = [document(), replace(document(), replacement_pending=True)]
+    service.delete.side_effect = ReplacementChanged
+    await chat.press("docs:delok:1")
+    assert t("documents.also_delete", Lang.VI) in chat.bot.texts[-1]
+    assert "docs:delok:1" in buttons(chat)
+    service.delete.assert_awaited_once_with(ADMIN, 1, expected_pending=False)

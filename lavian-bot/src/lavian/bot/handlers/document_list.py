@@ -25,7 +25,7 @@ from lavian.i18n.types import Lang
 from lavian.identity.policy import PermissionPolicy
 from lavian.identity.types import Permission, Role
 from lavian.knowledge.access import document_labels
-from lavian.knowledge.types import Document
+from lavian.knowledge.types import Document, ReplacementChanged
 
 ORDER = 16
 ADMIN_PAGE: Final = 10
@@ -135,7 +135,7 @@ class DocumentList:
             question = delete_question(doc, lang)
             # Ask again if the replacement appeared since the prompt or the button was forged.
             if action == DocumentAction.CONFIRM_DELETE and original == question:
-                await self.delete(request, number)
+                await self.delete(request, doc)
             else:
                 await request.show(question, detail_keyboard(doc, lang, deleting=True))
         elif action == DocumentAction.OPEN:
@@ -145,8 +145,14 @@ class DocumentList:
                 detail_keyboard(doc, lang),
             )
 
-    async def delete(self, request: DocumentRequest, number: int) -> None:
-        result = await self.services.documents.delete(request.actor, number)
+    async def delete(self, request: DocumentRequest, doc: Document) -> None:
+        try:
+            result = await self.services.documents.delete(
+                request.actor, doc.id, expected_pending=doc.replacement_pending
+            )
+        except ReplacementChanged:
+            await self.detail(request, DocumentAction.DELETE, doc.id, None)
+            return
         if not result:
             await request.show(t("documents.gone", request.lang))
             return
